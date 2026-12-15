@@ -93,7 +93,7 @@ def lock_for(key):
 
 
 def render(kind, lib, bare):
-    key = hashlib.sha1(f"{kind}|{lib}|{bare}|v3".encode()).hexdigest()
+    key = hashlib.sha1(f"{kind}|{lib}|{bare}|v4".encode()).hexdigest()
     out = CACHE / (key + (".svg" if kind == "svg" else ".png"))
     if out.is_file():
         return out
@@ -104,18 +104,17 @@ def render(kind, lib, bare):
             td = Path(td)
             env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
                        KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+            pcb = td / "fp.kicad_pcb"
+            subprocess.run([str(KPY), "-c", BUILD, str(FP_DIR / f"{lib}.pretty"), bare, str(pcb)],
+                           check=True, capture_output=True, timeout=60, env=env)
             if kind == "svg":
-                subprocess.run([str(CLI), "fp", "export", "svg", "--fp", bare, "-o", str(td),
-                                "--layers", "F.Cu,B.Cu,F.SilkS,F.Fab,F.CrtYd,Edge.Cuts", "--sp",
-                                str(FP_DIR / f"{lib}.pretty")], check=True, capture_output=True, timeout=60, env=env)
-                svgs = list(td.glob("*.svg"))
-                if not svgs:
-                    raise RuntimeError("no svg produced")
-                shutil.move(str(svgs[0]), out)
+                # labels hidden, page = board area (footprint + 1.5 mm), so the pads fill the frame
+                svg = td / "fp.svg"
+                subprocess.run([str(CLI), "pcb", "export", "svg", "--mode-single", "--page-size-mode", "2",
+                                "--exclude-drawing-sheet", "--layers", "F.Cu,F.Silkscreen,F.Courtyard,F.Fab",
+                                "-o", str(svg), str(pcb)], check=True, capture_output=True, timeout=60, env=env)
+                shutil.move(str(svg), out)
             else:
-                pcb = td / "fp.kicad_pcb"
-                subprocess.run([str(KPY), "-c", BUILD, str(FP_DIR / f"{lib}.pretty"), bare, str(pcb)],
-                               check=True, capture_output=True, timeout=60, env=env)
                 png = td / "r.png"
                 subprocess.run([str(CLI), "pcb", "render", "-o", str(png), "-w", "420", "-h", "300",
                                 "--side", "top", "--rotate", "-35,0,25", "--perspective", "--zoom", "0.85",
