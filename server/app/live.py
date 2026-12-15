@@ -191,8 +191,10 @@ async def ai_answer(r, cm):
             raise ValueError("empty reply")
         # the model often greets the asker itself ("@Gunay …", "Gunay, …") — drop that,
         # the line already starts with the @mention
-        lead = re.compile(r"^(?:@?(?:" + re.escape(asker) + r"|" + re.escape(asker.replace(" ", "")) + r")\b[\s,:;.!—-]*)+", re.I)
-        text = lead.sub("", text).strip() or text
+        lead = re.compile(r"^(?:(?:(?:hi|hello|hey|thanks|thank you|ok|sure|yes|no)[\s,!]+)?@?(?:" + re.escape(asker) + r"|"
+                          + re.escape(asker.replace(" ", "")) + r")\b[\s,:;.!—-]*)+", re.I)
+        stripped = lead.sub("", text).strip()
+        text = stripped or re.sub(r"\s*@?" + re.escape(asker) + r"\b", "", text, flags=re.I).strip() or text
         body = f"@{asker} {text}"
         # long answers go out as several chat lines (chat caps each line at 255)
         while body:
