@@ -22,6 +22,7 @@ window.addEventListener("DOMContentLoaded", () => {
   wireToolbar();
   wireButtonHotkeys();
   wireCanvas();
+  HCCanvasInput.wireSetting();
   wireDialogs();
   wireKeyboard();
   wireFiles();
@@ -653,24 +654,20 @@ function wireCanvas(){
     }
     showCanvasContextMenu(e.clientX, e.clientY, w);
   }
-  cv.addEventListener("wheel", e => {
-    e.preventDefault();
-    const pt = canvasPoint(e);
-    updatePane(pt);
-    if (e.altKey && Tools.name === "align"){
-      const l = UI.activeLayer();
-      if (l && !l.locked){
-        const k = e.deltaY < 0 ? 1.02 : 1/1.02;
-        if (l.warp){ l.warp.a*=k; l.warp.b*=k; l.warp.c*=k; l.warp.d*=k; }
-        else l.scale *= k;
-        UI.refreshLayerList(); requestRender();
-      }
-      return;
+  const zoomCanvas=(e,f)=>{
+    const pt=canvasPoint(e); updatePane(pt); zoomAt(pt.x,pt.y,f);
+    UI.setStatusPos(screenToWorld(pt.x,pt.y));
+  };
+  HCCanvasInput.wheel(cv,{
+    pan:(x,y)=>{View.panX+=x;View.panY+=y;requestRender();}, zoom:zoomCanvas,
+    wheelZoom:(e,f)=>{
+      if(!e.altKey || Tools.name!=="align") return zoomCanvas(e,f);
+      const l=UI.activeLayer(); if(!l || l.locked) return;
+      const k=e.deltaY<0?1.02:1/1.02;
+      if(l.warp){l.warp.a*=k;l.warp.b*=k;l.warp.c*=k;l.warp.d*=k;} else l.scale*=k;
+      UI.refreshLayerList();requestRender();
     }
-    const zf = 1 + 0.15 * (UI.zoomSens()/100);   // 100% == original 1.15 factor (Options)
-    zoomAt(pt.x, pt.y, e.deltaY < 0 ? zf : 1/zf);
-    UI.setStatusPos(screenToWorld(pt.x, pt.y));
-  }, { passive:false });
+  });
 
   // drag & drop images / projects
   const wrap = document.getElementById("canvas-wrap");

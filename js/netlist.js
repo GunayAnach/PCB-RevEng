@@ -1004,12 +1004,41 @@ function schArrangeAutoPosition(geo){
   return positions;
 }
 
+// Keep PCB top-to-bottom neighborhoods, but fold them into compact rows.
+function schArrangeCompact(geo){
+  const rows=[], gap=5*SCH_GRID;
+  const parts=State.components.filter(c=>geo.has(c.id)).map(c=>{
+    const g=geo.get(c.id), rot=schRotOf(c)%180;
+    const w=rot?g.bh:g.bw,h=rot?g.bw:g.bh;
+    return {c,w:Math.max(w,Math.min(30,Math.max(c.ref.length,String(c.value||'').length)*.85))+gap,
+      h:h+gap*1.7};
+  }).sort((a,b)=>a.c.y-b.c.y || a.c.x-b.c.x || _refCmp(a.c.ref,b.c.ref));
+  if(!parts.length) return new Map();
+  const width=Math.max(...parts.map(q=>q.w), Math.sqrt(parts.reduce((sum,q)=>sum+q.w*q.h,0)*1.75));
+  let row={parts:[],w:0,h:0};
+  for(const q of parts){
+    if(row.parts.length && row.w+q.w>width){rows.push(row);row={parts:[],w:0,h:0};}
+    row.parts.push(q);row.w+=q.w;row.h=Math.max(row.h,q.h);
+  }
+  rows.push(row);
+  let y=15;const pos=new Map();
+  for(const {parts,w,h} of rows){
+    let x=15+(width-w)/2;
+    for(const q of parts.sort((a,b)=>a.c.x-b.c.x)){
+      pos.set(q.c.id,{x:x+q.w/2,y:y+h/2});x+=q.w;
+    }
+    y+=h;
+  }
+  return pos;
+}
+
 function schArrange(mode, geo){
   const comps = State.components;
   if (!comps.length) return new Map();
   if (mode === "manual") return schArrangeManual(geo);
   let pos;
   switch (mode){
+    case "compact": pos = schArrangeCompact(geo); break;
     case "auto-position": pos = schArrangeAutoPosition(geo); break;
     case "pcb":     pos = schArrangePCB(geo); break;
     case "closest": pos = schArrangeClosest(geo); break;

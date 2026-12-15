@@ -42,6 +42,7 @@ const EditorTabs = {
     for (const sel of ["#toolbar", "#tb-view"]){
       const el = $(sel); if (el) el.style.display = name === "visual" ? "" : "none";
     }
+    $("#sch-top-tools").hidden = name !== "schematic";
     for (const [sel, n] of [["#tab-visual","visual"],["#tab-schematic","schematic"],["#tab-bom","bom"],["#tab-nets","nets"],["#tab-projects","projects"]])
       $(sel).classList.toggle("active", n === name);
     if (name === "visual"){ viewResize(); }
@@ -1099,36 +1100,20 @@ function schDrawPowerPins(ctx, comps, geo){
       const gnd = schIsGroundNet(net);
       // pin angles point INWARD (toward the body) — the symbol leads the other way
       const out = pg ? (schPinEffAngle(c, pg) + 180) % 360 : (gnd ? 270 : 90);
-      const dirX = Math.cos(out * Math.PI/180), dirY = -Math.sin(out * Math.PI/180);  // screen
-      ctx.strokeStyle = ctx.fillStyle = gnd ? "#9aa3ad" : "#ff8080";
-      // draw in a frame where local +y = the outward direction
-      ctx.save();
-      ctx.translate(X, Y);
-      ctx.rotate(Math.atan2(-dirX, dirY));
-      ctx.beginPath();
-      let tipMm;                       // where (along the lead) the text hangs off
-      if (gnd){                        // lead out + 3 shrinking bars
-        ctx.moveTo(0, 0); ctx.lineTo(0, 1.5*s);
-        ctx.moveTo(-1.1*s, 1.5*s); ctx.lineTo(1.1*s, 1.5*s);
-        ctx.moveTo(-0.7*s, 2.0*s); ctx.lineTo(0.7*s, 2.0*s);
-        ctx.moveTo(-0.3*s, 2.5*s); ctx.lineTo(0.3*s, 2.5*s);
-        tipMm = 3.3;
-      } else {                         // lead out + supply bar
-        ctx.moveTo(0, 0); ctx.lineTo(0, 1.5*s);
-        ctx.moveTo(-0.9*s, 1.5*s); ctx.lineTo(0.9*s, 1.5*s);
-        tipMm = 2.0;
+      const rad=out*Math.PI/180;
+      const dx=Math.round(Math.cos(rad)), dy=-Math.round(Math.sin(rad));
+      const ex=X+dx*2.54*s, ey=Y+dy*2.54*s, dir=gnd?1:-1;
+      const tx=ex, ty=ey+dir*2.54*s;
+      ctx.strokeStyle=ctx.fillStyle=gnd?"#9aa3ad":"#ff8080";
+      ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(ex,ey);ctx.lineTo(tx,ty);
+      if(gnd){
+        ctx.moveTo(tx-1.15*s,ty);ctx.lineTo(tx+1.15*s,ty);ctx.lineTo(tx,ty+1.25*s);ctx.closePath();
+      }else{
+        ctx.moveTo(tx-1.05*s,ty+1.05*s);ctx.lineTo(tx,ty);ctx.lineTo(tx+1.05*s,ty+1.05*s);
       }
       ctx.stroke();
-      ctx.restore();
-      // upright net name just past the symbol tip, out in the same direction
-      if (showText && !(gnd && /^gnd$/i.test(net.name))){
-        ctx.font = (gnd ? 1.1 : 1.2) * s + "px sans-serif";
-        const tx = X + dirX * tipMm * s, ty = Y + dirY * tipMm * s;
-        if (out === 0){        ctx.textAlign = "left";   ctx.fillText(net.name, tx + 0.3*s, ty + 0.4*s); }
-        else if (out === 180){ ctx.textAlign = "right";  ctx.fillText(net.name, tx - 0.3*s, ty + 0.4*s); }
-        else if (out === 90){  ctx.textAlign = "center"; ctx.fillText(net.name, tx, ty - 0.3*s); }        // up
-        else {                 ctx.textAlign = "center"; ctx.fillText(net.name, tx, ty + 1.1*s); }        // down
-      }
+      if(showText){ctx.textAlign="center";ctx.font=Math.max(8,1.1*s)+"px sans-serif";
+        ctx.fillText(net.name,tx,ty+(gnd?1.25*s+Math.max(8,1.15*s):-3));}
     }
   }
   ctx.textAlign = "left";
@@ -1172,10 +1157,11 @@ function schDrawNetLabels(ctx, comps, geo){
         if (touching.has(pin.netId) || single.has(pin.netId) || wired.has(c.id + ":" + i)) continue;
         if (plan && plan.skip.has(c.id + ":" + i)) continue;
         const net = getNet(pin.netId);
-        if (!net || schIsPowerNet(net)) continue;
+        if (!net || schIsPowerNet(net) || net.auto || /^N\$\d+$/.test(net.name)) continue;
         const pg = g.pins[i]; if (!pg) continue;
         const p = schPinPos(c, i, geo); if (!p) continue;
         const copper=$("#sch-pcb-overlay").checked ? HCPcbWiring.result?.byPad.get(c.id+':'+i) : null;
+        if(copper?.state==='linked') continue; // name is drawn on the wire instead
         const label=copper?.island ? `${net.name} [${copper.island}]` : net.name;
         ctx.fillStyle=copper?.state==='linked'&&!copper.island?'#5cdda2':copper?'#e9b854':'rgba(111,146,184,0.62)';
         // Clear the short copper-status stub drawn beyond the pin tip.
@@ -2360,7 +2346,7 @@ function schDrawSymbol(ctx, c, g){
   }
 
   // pin numbers / names stay upright — positions rotated/flipped, text not
-  const showText = s > 3.2;
+  const showText = s >= 1.6;
   if (showText){
     const bothSides = new Set(g.pins.filter(Boolean).map(q => q.angle || 0)).size > 1;
     const boxFs = g.isBox ? schBoxNameFs(ctx, c, g) : 1.15;   // IC pin-name size: 1.15 mm, smaller only when the names would collide inside the (fixed-size) box
@@ -2368,7 +2354,7 @@ function schDrawSymbol(ctx, c, g){
       const pg = g.pins[i]; if (!pg) continue;
       const a = (pg.angle || 0) * Math.PI / 180;
       const eff = schPinEffAngle(c, pg);
-      if (!g.hideNums){
+      if (!g.hideNums && s > 5){
         const mid = schXf(c, pg.x + Math.cos(a)*pg.len/2, pg.y + Math.sin(a)*pg.len/2);
         ctx.fillStyle = "#8b96a5";
         ctx.font = (1.15 * s) + "px sans-serif";
@@ -2382,7 +2368,7 @@ function schDrawSymbol(ctx, c, g){
         const pn = c.pins[i];
         const net = pn.netId ? getNet(pn.netId) : null;
         const fromName = !!pn.name && (g.isConn || !g.hideNames);
-        const text = fromName ? pn.name : (net ? net.name : "");
+        const text = fromName ? pn.name : (schIsPowerNet(net) ? net.name : "");
         if (text){
           const conn = !!g.isConn;
           const bodyW = Math.max(1.5, g.w - (conn ? 2 * pg.len : 0));
@@ -2391,7 +2377,7 @@ function schDrawSymbol(ctx, c, g){
           if (fromName && !conn) fs = boxFs; else fs = Math.max(0.55, fs);
           const inn = schXf(c, pg.x + Math.cos(a)*(pg.len + (conn ? 0.2 : 0.6)), pg.y + Math.sin(a)*(pg.len + (conn ? 0.2 : 0.6)));
           ctx.fillStyle = fromName ? "#aeb7c2" : "rgba(111,146,184,0.9)";
-          ctx.font = (fs * s) + "px sans-serif";
+          ctx.font = Math.max(7,fs*s) + "px sans-serif";
           const off = (conn ? -0.25 : 0.4) * s;
           if (eff === 90 || eff === 270){
             // pin on the top/bottom edge: neighbouring pins are only one pitch apart, so horizontal
@@ -2609,6 +2595,7 @@ Sch.setMode = (mode) => {
   Sch.hotPin = null;
   const btn = $("#sch-wire");
   if (btn) btn.classList.toggle("active", mode === "wire");
+  $("#sch-select").classList.toggle("active",mode==="select");
   if (Sch.canvas) Sch.canvas.style.cursor = mode === "wire" ? "crosshair" : "default";
   if (mode !== "wire") schStopEdgeScroll();
   Sch.render();
@@ -3124,6 +3111,14 @@ function schContextMenu(clientX, clientY, p){
     items.push({ label: "Delete net label", danger: true, action: () => Sch.deleteLabel(lab) });
   } else if (pin){
     const pnum = pin.comp.pins[pin.pin] ? pin.comp.pins[pin.pin].num : "?";
+    items.push({ label:"Edit pin name…",action:()=>{
+      if(mpDenied("editSchBom","edit pin name")) return;
+      const c=pin.comp, p=c.pins[pin.pin];
+      const name=prompt(`Pin name for ${c.ref}.${pnum} (use a verified name)`,p.name||"");
+      if(name===null || name.trim()===p.name) return;
+      pushUndo("edit pin name"); p.name=name.trim().slice(0,80);
+      Sch.invalidate();markDirty();UI.refreshInspector();Sch.render();
+    }});
     items.push({ label: "Add net label to " + pin.comp.ref + "." + pnum, action: () => Sch.addLabel(pin.comp, pin.pin) });
     items.push({ label: "Set net…", action: () => {
       const cur = pin.comp.pins[pin.pin].netId ? (getNet(pin.comp.pins[pin.pin].netId)?.name || "") : "";
@@ -3190,7 +3185,23 @@ Sch.wire = () => {
   const cv = Sch.canvas;
   const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
+  let secondary=null;
+  const moveSecondary=e=>{
+    const dx=e.clientX-secondary.x, dy=e.clientY-secondary.y;
+    if(!secondary.moved && Math.hypot(dx,dy)<4) return;
+    secondary.moved=true; Sch.panX=secondary.px+dx; Sch.panY=secondary.py+dy;
+    cv.style.cursor='grabbing';Sch.render();
+  };
   cv.addEventListener("pointerdown", (e) => {
+    if(secondary) return;
+    if(e.button===2){
+      e.preventDefault();
+      if(Sch.drag) return;
+      try {cv.setPointerCapture(e.pointerId);} catch(ex){}
+      UI.hideContextMenu();schStopEdgeScroll();
+      secondary={id:e.pointerId,x:e.clientX,y:e.clientY,px:Sch.panX,py:Sch.panY,moved:false};
+      return;
+    }
     const p = pt(e);
     Sch._lastP = p; Sch._lastEvt = e;
     const mx = schS2X(p.x), my = schS2Y(p.y);
@@ -3209,7 +3220,6 @@ Sch.wire = () => {
       cv.style.cursor = "grabbing";
       return;
     }
-    if (e.button === 2) return;   // context menu handled separately
     if (typeof AlignObj !== "undefined" && AlignObj.line && AlignObj.line.pane === "sch"){ AlignObj.click({ x: mx, y: my }); return; }
 
     // off-page line: clicking the edge chevron / its label jumps to that page
@@ -3393,6 +3403,7 @@ Sch.wire = () => {
   });
 
   cv.addEventListener("pointermove", (e) => {
+    if(secondary){if(e.pointerId===secondary.id) moveSecondary(e);return;}
     const p = pt(e);
     Sch._lastP = p; Sch._lastEvt = e;
     Sch.onMove(p, e);
@@ -3501,25 +3512,32 @@ Sch.wire = () => {
       cancelUndo();
     }
   };
-  cv.addEventListener("pointerup", endDrag);
-  cv.addEventListener("pointercancel", endDrag);
-
-  cv.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    const p = pt(e);
-    schContextMenu(e.clientX, e.clientY, p);
+  cv.addEventListener("pointerup", e=>{
+    if(!secondary){if(e.button!==2) endDrag(e);return;}
+    if(e.pointerId!==secondary.id) return;
+    moveSecondary(e);const moved=secondary.moved;secondary=null;
+    cv.style.cursor=Sch.mode==='wire'?'crosshair':'default';
+    if(!moved){const q=pt(e);schContextMenu(e.clientX,e.clientY,q);}
   });
-
-  cv.addEventListener("wheel", (e) => {
+  const cancelSecondary=e=>{
+    if(secondary?.id!==e.pointerId) return false;
+    secondary=null;cv.style.cursor=Sch.mode==='wire'?'crosshair':'default';return true;
+  };
+  cv.addEventListener("pointercancel", e=>{if(!cancelSecondary(e)) endDrag(e);});
+  cv.addEventListener("lostpointercapture", cancelSecondary);
+  cv.addEventListener("contextmenu", e=>{
     e.preventDefault();
-    const p = pt(e);
-    const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const wx = schS2X(p.x), wy = schS2Y(p.y);
-    Sch.zoom = Math.max(0.02, Math.min(40, Sch.zoom * f));
-    Sch.panX = p.x - wx * Sch.zoom;
-    Sch.panY = p.y - wy * Sch.zoom;
-    Sch.render();
-  }, { passive: false });
+    if(e.button===2 || e.ctrlKey || secondary) return;
+    schContextMenu(e.clientX,e.clientY,pt(e));
+  });
+  HCCanvasInput.wheel(cv,{
+    pan:(x,y)=>{Sch.panX+=x;Sch.panY+=y;Sch.render();},
+    zoom:(e,f)=>{
+      const q=pt(e), x=schS2X(q.x), y=schS2Y(q.y);
+      Sch.zoom=Math.max(.02,Math.min(40,Sch.zoom*f));
+      Sch.panX=q.x-x*Sch.zoom; Sch.panY=q.y-y*Sch.zoom; Sch.render();
+    }
+  });
 
   cv.addEventListener("dblclick", (e) => {
     const p = pt(e);
@@ -3639,8 +3657,19 @@ Sch.wire = () => {
     }
     markDirty();
     Sch.fit();
-    UI.toast("Schematic re-arranged (" + (quick ? "AutoPosition: board layout" : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
+    UI.toast("Schematic re-arranged (" + (quick ? (mode==="compact"?"Compact layout":"AutoPosition: board layout") : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
       (hadWires ? " — wires cleared" : "") + " — undoable");
+  };
+  $("#sch-compact").onclick=()=>arrange("compact",true);
+  $("#sch-select").onclick=()=>Sch.setMode("select");
+  const selected=()=>UI.sel?.comp || Sch.boxSel[0];
+  $("#sch-rotate").onclick=()=>{const c=selected();if(c) Sch.rotate(c);else UI.toast("Select a symbol first");};
+  $("#sch-value").onclick=()=>{const c=selected();if(c) UI.openQuickEdit(c);else UI.toast("Select a symbol first");};
+  $("#sch-lock").onclick=()=>{
+    const c=selected();if(!c) return UI.toast("Select a symbol first");
+    if(mpDenied("editSchBom","change symbol lock")) return;
+    pushUndo("toggle symbol lock");c.schLockMove=!c.schLockMove; markDirty();Sch.render();
+    UI.toast(c.ref+(c.schLockMove?" locked":" unlocked for schematic movement"));
   };
   $("#sch-arrange-go").addEventListener("click", () => arrange($("#sch-arrange").value));
   $("#sch-auto-position").addEventListener("click", () => arrange("pcb", true));

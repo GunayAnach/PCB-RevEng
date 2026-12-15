@@ -101,7 +101,7 @@ const HCPcbWiring = {
         const a=this.result.byPad.get(c.id+':'+i), pg=g.pins[i];
         if(a?.state!=='linked'||!pg) return;
         const q=schPinPos(c,i,geo); if(!q) return;
-        if(!groups.has(a.group)) groups.set(a.group,{island:a.island,pins:[]});
+        if(!groups.has(a.group)) groups.set(a.group,{island:a.island,pins:[],net:getNet(pin.netId)});
         groups.get(a.group).pins.push([{x:schX2S(q.x),y:schY2S(q.y)}]);
       });
     }
@@ -110,13 +110,14 @@ const HCPcbWiring = {
     const cost=(x,y,u,v)=>boxes.reduce((n,[l,t,r,b])=>n+Number(
       Math.max(x,u)>l+.01 && Math.min(x,u)<r-.01 &&
       Math.max(y,v)>t+.01 && Math.min(y,v)<b-.01),0);
-    let x0,y0;
+    let x0,y0,longest;
+    const segment=(x,y)=>{const len=Math.hypot(x-x0,y-y0);if(!longest || len>longest.len) longest={len,x:(x+x0)/2,y:(y+y0)/2};ctx.lineTo(x,y);x0=x;y0=y;};
     const route={moveTo(x,y){x0=x;y0=y;ctx.moveTo(x,y);},lineTo(x,y){
       if(Math.abs(x-x0)>.01 && Math.abs(y-y0)>.01){
-        if(cost(x0,y0,x,y0)+cost(x,y0,x,y)<=cost(x0,y0,x0,y)+cost(x0,y,x,y)) ctx.lineTo(x,y0);
-        else ctx.lineTo(x0,y);
+        if(cost(x0,y0,x,y0)+cost(x,y0,x,y)<=cost(x0,y0,x0,y)+cost(x0,y,x,y)) segment(x,y0);
+        else segment(x0,y);
       }
-      ctx.lineTo(x,y);
+      segment(x,y);
     }};
     ctx.save();ctx.lineJoin='round';
     for(const [id,g] of groups){
@@ -124,7 +125,14 @@ const HCPcbWiring = {
       ctx.strokeStyle=g.island?'#e9b854':'#5cdda2';
       ctx.lineWidth=hot ? 2.6 : 1.5;
       ctx.globalAlpha=hot ? 1 : (selected?.state==='linked' ? .56 : .86);
-      ctx.beginPath();schPathGroups(route,g.pins);ctx.stroke();
+      longest=null;ctx.beginPath();schPathGroups(route,g.pins);ctx.stroke();
+      if(longest?.len>16 && g.net && !g.net.auto && !/^N\$\d+$/.test(g.net.name) && !schIsPowerNet(g.net) && schAutoLabelsOn()){
+        const text=g.net.name+(g.island?` [${g.island}]`:'');
+        ctx.font=Math.max(9,1.12*Sch.zoom)+'px sans-serif';ctx.textAlign='center';
+        const w=ctx.measureText(text).width;
+        ctx.fillStyle='#17202b';ctx.fillRect(longest.x-w/2-2,longest.y-12,w+4,11);
+        ctx.fillStyle=ctx.strokeStyle;ctx.fillText(text,longest.x,longest.y-3);
+      }
     }
     ctx.restore();
   },
