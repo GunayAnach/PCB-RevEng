@@ -635,7 +635,8 @@ function wireCanvas(){
     e.preventDefault();
     // macOS can fire this at button-down; other browsers fire at release. The
     // pointerup handler above is the sole menu path for secondary-button gestures.
-    if (secondaryPan || e.button === 2 || e.pointerType) return;
+    // Ctrl-click on macOS is a left click that also raises this event; it selects, not a menu.
+    if (secondaryPan || e.button === 2 || e.pointerType || e.ctrlKey || e.metaKey) return;
     const pt = canvasPoint(e); updatePane(pt);
     canvasMenu(e, screenToWorld(pt.x, pt.y));
   });

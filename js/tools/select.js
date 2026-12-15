@@ -87,6 +87,13 @@ function selectDown(w, pt, e){
   // EVERY part, not just small discretes: a click in the body gap, or a near-miss beside a
   // pad, falls through to the body. A shift-DRAG on a pad still detaches (resolved in
   // onPointerUp via shiftPin/d.moved).
+  // Shift-click (or Ctrl/Cmd-click below) on a trace ADDS it to the trace multi-selection.
+  // Alt/Option-click keeps the old behaviour and selects the whole net.
+  if (e.shiftKey && h && h.type === "trace" && !padHitTight(w.x, w.y)){
+    if (e.altKey) UI.selectNetTraces(h.trace.netId); else UI.ctrlToggleSel(h);
+    requestRender();
+    return;
+  }
   if (e.shiftKey){
     const padHit = padHitTight(w.x, w.y);
     if (padHit){
