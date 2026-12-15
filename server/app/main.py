@@ -111,19 +111,41 @@ async def align(front: UploadFile = File(...), back: UploadFile = File(...), mir
 
 
 @app.post("/api/warp")
-async def warp(image: UploadFile = File(...), H: str = Form(...), width: int = Form(...), height: int = Form(...)):
-    """Warp an uploaded photo with 3x3 homography H into a width x height canvas (JPEG).
-    Used to bake perspective-correct front/back alignment into the back layer's pixels."""
+async def warp(image: UploadFile = File(...), H: str = Form(...), width: int = Form(...), height: int = Form(...),
+               alpha: str = Form("0")):
+    """Warp pixels through H. Use PNG for transparent inputs and borders in Transform."""
     try:
-        img = aligner.decode(await image.read())
         Hm = np.array(json.loads(H), float).reshape(3, 3)
-        if not (0 < width <= 12000 and 0 < height <= 12000):
+        if not np.isfinite(Hm).all():
+            raise ValueError("bad homography")
+        if not (0 < width <= 12000 and 0 < height <= 12000) or (alpha == "1" and width * height > 16_000_000):
             raise ValueError("bad size")
-        out = await run_in_threadpool(cv2.warpPerspective, img, Hm, (width, height), None,
-                                      cv2.INTER_CUBIC, cv2.BORDER_CONSTANT, (0, 0, 0))
-        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 93])
-        return Response(buf.tobytes(), media_type="image/jpeg")
-    except (ValueError, json.JSONDecodeError) as e:
+        raw = await image.read((70 << 20) + 1)
+        if not raw or len(raw) > 70 << 20:
+            raise ValueError("invalid image upload size")
+
+        def render():
+            if alpha == "1":
+                img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_UNCHANGED)
+                if img is None or img.shape[0] * img.shape[1] > 16_000_000:
+                    raise ValueError("invalid or oversized source image")
+                if img.ndim == 2:
+                    img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+                elif img.shape[2] == 3:
+                    img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+                ext, args, media = ".png", [cv2.IMWRITE_PNG_COMPRESSION, 3], "image/png"
+            else:
+                img = aligner.decode(raw)
+                ext, args, media = ".jpg", [cv2.IMWRITE_JPEG_QUALITY, 93], "image/jpeg"
+            out = cv2.warpPerspective(img, Hm, (width, height), flags=cv2.INTER_CUBIC,
+                                      borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+            ok, buf = cv2.imencode(ext, out, args)
+            if not ok:
+                raise ValueError("image encoding failed")
+            return Response(buf.tobytes(), media_type=media)
+
+        return await run_in_threadpool(render)
+    except (ValueError, TypeError, cv2.error) as e:
         raise HTTPException(400, str(e)) from e
 
 
