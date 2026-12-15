@@ -783,13 +783,38 @@ function schDeOverlap(pos, geo, iters){
   }
 }
 
-/* "Same as PCB" — scale the board's part positions onto the sheet, then de-overlap.
-   Keeps the physical layout the user knows; the relaxation stops front/bottom parts
-   at the same XY from colliding. */
-function schArrangePCB(geo){
+/* Use one scale for the entire PCB so clearance cannot reorder distinct
+   positions. Only parts sharing the same board XY need local offsets. */
+function schArrangePCB(geo, seedOnly=false){
   const comps = State.components.filter(c => geo.has(c.id));
   const pos = new Map();
   if (!comps.length) return pos;
+  if (!seedOnly){
+    const groups = new Map(), gap = 4 * SCH_GRID;
+    for (const c of comps){
+      const g=geo.get(c.id), swap=schRotOf(c)%180!==0;
+      const key=c.x+":"+c.y;
+      if (!groups.has(key)) groups.set(key,{x:c.x, y:c.y, w:0, h:0, items:[]});
+      const q=groups.get(key), w=swap?g.bh:g.bw, h=swap?g.bw:g.bh;
+      q.w=Math.max(q.w,w); q.h+=h+(q.items.length?gap:0); q.items.push({c,h});
+    }
+    const anchors=[...groups.values()];
+    let scale=1/(State.pxPerMm>0?State.pxPerMm:10);
+    for (let i=0;i<anchors.length;i++) for (let j=i+1;j<anchors.length;j++){
+      const a=anchors[i], b=anchors[j], dx=Math.abs(a.x-b.x), dy=Math.abs(a.y-b.y);
+      // Clear on at least one axis, leaving room for the pin-grid rounding.
+      scale=Math.max(scale, Math.min(dx ? ((a.w+b.w)/2+gap)/dx : Infinity,
+                                    dy ? ((a.h+b.h)/2+gap)/dy : Infinity));
+    }
+    const x0=Math.min(...anchors.map(q=>q.x)), y0=Math.min(...anchors.map(q=>q.y));
+    for (const q of anchors){
+      const x=30+(q.x-x0)*scale;
+      let y=30+(q.y-y0)*scale-q.h/2;
+      q.items.sort((a,b)=>Number(a.c.side==='back')-Number(b.c.side==='back') || _refCmp(a.c.ref,b.c.ref));
+      for (const {c,h} of q.items){pos.set(c.id,{x,y:y+h/2}); y+=h+gap;}
+    }
+    return pos;
+  }
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   for (const c of comps){ minX=Math.min(minX,c.x); maxX=Math.max(maxX,c.x); minY=Math.min(minY,c.y); maxY=Math.max(maxY,c.y); }
   // board positions in real mm (c.x/c.y are world px). Schematic symbols are far bigger than
@@ -825,7 +850,7 @@ function schArrangePCB(geo){
 function schArrangeClosest(geo){
   const comps = State.components.filter(c => geo.has(c.id));
   const n = comps.length;
-  const pos = schArrangePCB(geo);
+  const pos = schArrangePCB(geo, true);
   if (n < 2) return pos;
   const P = comps.map(c => { const p = pos.get(c.id); return { x:p.x, y:p.y }; });
   // nets touching >1 part are the only ones that pull anything together
@@ -863,7 +888,7 @@ function schArrangeClosest(geo){
 function schArrangeOpt(geo){
   const comps = State.components.filter(c => geo.has(c.id));
   const n = comps.length;
-  const pos = schArrangePCB(geo);
+  const pos = schArrangePCB(geo, true);
   if (n < 2) return pos;
   const P = comps.map(c => { const p = pos.get(c.id); return { x:p.x, y:p.y }; });
   // adjacency: parts sharing a net (huge nets like GND excluded — they'd pull everything

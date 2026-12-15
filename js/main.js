@@ -731,8 +731,10 @@ function showCanvasContextMenu(cx, cy, w){
     }
     items.push({ sep:true });
     items.push({ label:"Select component "+c.ref, action:()=>{ UI.select({type:"comp",comp:c}); requestRender(); } });
+    if (SchEnabled()) items.push({label:"Show pin in schematic", action:()=>{ EditorTabs.show("schematic"); Sch.focusPin(c,h.pinIdx); }});
   } else if (h && h.type === "comp"){
     const c = h.comp; UI.select(h);
+    if (SchEnabled()) items.push({label:"Show in schematic", action:()=>{ EditorTabs.show("schematic"); Sch.focusComp(c); }});
     items.push({ label:"Edit ref / value…", action:()=>UI.openQuickEdit(c) });
     items.push({ label:"Duplicate", action:()=>duplicateSelection() });
     items.push({ label:"Rotate 90°", action:()=>rotateSelection(90) });

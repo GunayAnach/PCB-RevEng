@@ -748,10 +748,23 @@ Sch.focusPin = (c, pinIdx) => {
 /* jump the other way: show a schematic part on the board, zoomed + selected */
 function schJumpToVisual(c){
   EditorTabs.show("visual");
+  const panes = ["left", "right"];
+  const pane = View.split ? panes.find(p => paneSideOf(p) === c.side) || View.cursorPane || "left" : null;
+  if (pane && paneSideOf(pane) !== c.side){
+    View.paneSide[pane] = c.side;
+    UI.refreshSplitControls();
+  }
+  if (!pane) UI.setDrawSide(c.side);
+  if (View.hideComponents) toggleHideComponents();
   const r = Math.max(20, compRadius(c));
-  View.zoom = Math.max(View.zoom, Math.min(12, View.width / (r * 10)));
+  const width = View.width / (pane ? 2 : 1);
+  const fit = Math.min(12, Math.min(width, View.height) / (r * 3));
+  View.zoom = Math.max(0.02, Math.min(fit, Math.max(View.zoom, width / (r * 7))));
   UI.jumpToComp(c);
-  UI.toast(c.ref + " on the board");
+  if (pane) View.panX -= width / 2;
+  updatePane({x:pane === "right" ? 1.5*width : .5*width});
+  flashMarkAt(c.x,c.y);
+  UI.toast(c.ref + " on the " + (SIDE_LABELS[c.side] || c.side) + " side");
 }
 
 /* Re-arranging moves every symbol, so any hand-drawn wires would be left dangling.
@@ -813,7 +826,7 @@ Sch.fit = () => {
   }
   if (!any){ Sch.panX = 40; Sch.panY = 40; Sch.zoom = 5; Sch.render(); return; }
   const w = maxX-minX || 1, h = maxY-minY || 1;
-  Sch.zoom = Math.max(0.4, Math.min(40, Math.min(Sch.width/w, Sch.height/h) * 0.9));
+  Sch.zoom = Math.max(0.02, Math.min(40, Math.min(Sch.width/w, Sch.height/h) * 0.9));
   Sch.panX = Sch.width/2  - (minX+maxX)/2 * Sch.zoom;
   Sch.panY = Sch.height/2 - (minY+maxY)/2 * Sch.zoom;
   Sch.render();
@@ -3493,7 +3506,7 @@ Sch.wire = () => {
     const p = pt(e);
     const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const wx = schS2X(p.x), wy = schS2Y(p.y);
-    Sch.zoom = Math.max(0.4, Math.min(40, Sch.zoom * f));
+    Sch.zoom = Math.max(0.02, Math.min(40, Sch.zoom * f));
     Sch.panX = p.x - wx * Sch.zoom;
     Sch.panY = p.y - wy * Sch.zoom;
     Sch.render();
