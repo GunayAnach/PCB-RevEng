@@ -268,15 +268,17 @@ const HCLive = {
   },
   touch(key, x, y){ HCLive._touched.push({ key, x, y }); },
   netName(id){ const n = getNet(id); return n ? n.name : null; },
+  editToken(c){ return JSON.stringify([c.id, c.ref, c.value, c.part, c.fpId, c.fpParams, c.x, c.y,
+    c.rot, c.side, !!c.dnp, c.pins.map(p => [p.num, p.netId, !!p.nc])]); },
 
   OPS: {
     summary(){
       const b = activeBoard();
       return {
-        board: b && b.name, pxPerMm: State.pxPerMm, unitsNote: "x/y are world px; mm = px / pxPerMm",
+        board: b && b.name, boardId: b && b.id, pxPerMm: State.pxPerMm, unitsNote: "x/y are world px; mm = px / pxPerMm",
         layers: (State.layers || []).map(l => ({ name: l.name, side: l.side, w: l.img && l.img.width, h: l.img && l.img.height })),
         components: State.components.map(c => ({
-          ref: c.ref, value: c.value, part: c.part, fpId: c.fpId, fpParams: c.fpParams, side: c.side,
+          ref: c.ref, editToken: HCLive.editToken(c), value: c.value, part: c.part, fpId: c.fpId, fpParams: c.fpParams, side: c.side,
           x: Math.round(c.x), y: Math.round(c.y), rot: c.rot, mod: !!c.mod, populated: !c.dnp,
           pins: c.pins.map((p, i) => { let pos = null; try { pos = pinWorldPos(c, compFootprint(c).pins[i]); } catch(e){}
             return { num: p.num, name: p.name || undefined, net: HCLive.netName(p.netId), x: pos && Math.round(pos.x), y: pos && Math.round(pos.y) }; }),
@@ -315,6 +317,39 @@ const HCLive = {
       if (o.autoConnect !== false && typeof autoConnectPins === "function") autoConnectPins(comp);
       HCLive.touch("c" + comp.id, x, y);
       return { ref, pins: comp.pins.map(p => p.num) };
+    },
+    chat_edit_component(o){
+      if (o.guest && (!MP.rights.ai || !MP.rights.editObjects || ("populated" in o && !MP.rights.editSchBom)))
+        throw new Error("the host has disabled the required guest permissions");
+      if (activeBoard()?.id !== o.boardId) throw new Error("the host switched boards; ask again");
+      const c = HCLive.comp(o.ref);
+      if (HCLive.editToken(c) !== o.token) throw new Error("the part changed; ask again");
+      if (compEditLocked(c)) throw new Error(c.ref + " is edit-locked");
+      const changed = [];
+      if (o.fpId !== undefined){
+        if (c.pins.some(p => p.netId != null)) throw new Error("the part has connected pins; verify pin mapping before replacing it");
+        const prior = compFootprint(c);
+        const points = prior.pins.map(p => pinWorldPos(c, p));
+        const radius = Math.max(3, State.pxPerMm * 0.5);
+        if (State.traces.some(t => t.points.some(q => points.some(p => Math.hypot(q.x-p.x,q.y-p.y) < radius))))
+          throw new Error("tracks touch the existing pad area; replace the footprint manually");
+        const fp = generateFootprint(o.fpId, o.fpParams || {});
+        if (!fp?.pins?.length) throw new Error("invalid footprint");
+        c.fpId = o.fpId; c.fpParams = fp.params; c.kicad = fp.kicad || "";
+        c.pins = fp.pins.map(p => ({num:p.num, name:p.name || "", netId:null}));
+        delete c._fp;
+        if (typeof schForgetComp === "function") schForgetComp(c.id);
+        changed.push(`footprint (${c.pins.length} pads)`);
+      }
+      if (o.value !== undefined && c.value !== o.value){ c.value = o.value; changed.push("value"); }
+      if (o.part !== undefined && c.part !== o.part){ c.part = o.part; changed.push("part notes"); }
+      if (o.populated !== undefined && !!c.dnp === o.populated){
+        if (o.populated) delete c.dnp; else c.dnp = true;
+        changed.push("population status");
+      }
+      if (!changed.length) throw new Error("the part already has those settings");
+      HCLive.touch("c" + c.id, c.x, c.y);
+      return {ref:c.ref, changed};
     },
     set(o){
       const c = HCLive.comp(o.ref);
@@ -468,6 +503,7 @@ const HCLive = {
     const results = [];
     const ops = Array.isArray(m.ops) ? m.ops.slice(0, 200) : [];
     const mutates = ops.some(o => o && !HCLive.READONLY.has(o.op));
+    const chatEdit = ops.length === 1 && ops[0]?.op === "chat_edit_component";
     HCLive._touched = [];
     if (mutates) pushUndo("AI: " + (m.note || "edit").slice(0, 60));
     for (const o of ops){
@@ -476,11 +512,12 @@ const HCLive = {
       try { HCLive.toWorld(o); results.push({ op: o.op, ok: true, result: await fn(o) }); }
       catch(e){ results.push({ op: o.op, ok: false, error: String(e.message || e) }); }
     }
-    if (mutates){
+    if (chatEdit && !results[0]?.ok) cancelUndo();
+    if (mutates && (!chatEdit || results[0]?.ok)){
       for (const t of HCLive._touched) mpMarkEdit(t.key, HCLive.who);
       const last = HCLive._touched[HCLive._touched.length - 1];
       if (last) HCLive.cursor(last.x, last.y);
-      if (m.note) HCLive.say(m.note);
+      if (m.note && !chatEdit) HCLive.say(m.note);
       if (typeof HCMod !== "undefined") HCMod.refreshBadge();
       UI.refreshNets && UI.refreshNets(); UI.refreshInspector(); markDirty(); requestRender();
       if (typeof schMarkDirty === "function") schMarkDirty();
