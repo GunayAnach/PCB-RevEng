@@ -37,8 +37,9 @@ function traceDown(w, e){
     Tools.traceSide = UI.copperSide();
     // Starting on an existing trace adopts ITS width for this drawn trace, without
     // touching State.traceW (your default for new traces). Shift+W overrides it live.
-    Tools.traceWidth = (snap && snap.attach && snap.attach.type === "trace" && snap.attach.trace.width)
-      ? snap.attach.trace.width : State.traceW;
+    // The Trace tool's width is the one you set (State.traceW); a new trace never inherits
+    // a neighbouring trace's width, so 0.5 mm stays 0.5 mm on every following route.
+    Tools.traceWidth = State.traceW;
     const netNote = snap && snap.netId ? " — continuing net “" + (getNet(snap.netId)?.name || "?") + "”" : "";
     UI.setHint("Routing on " + SIDE_LABELS[Tools.traceSide] + netNote + " — " + UI.traceWidthLabel(Tools.traceWidth) +
       " (Shift+W) · click to add points, Enter/double-click to finish, Esc to cancel");

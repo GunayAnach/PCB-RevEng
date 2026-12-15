@@ -54,7 +54,7 @@ const Tools = {
 const TOOL_HINTS = {
   select:    "Click to select · drag to move · R rotate · B flip side · Del delete · double-click pin to name net",
   component: "Click to place · R rotate · B side · Esc cancel · C reopens footprint dialog",
-  trace:     "Click pins/points to route · Enter/double-click finish · Esc cancel · starts & ends snap to pads/vias",
+  trace:     "Click pins/points to route · Enter/double-click finish · Esc cancel · Ctrl-click traces to select several, then set Width in the panel",
   via:       "Click = via (reuses last net) · Shift-click = fresh via · Alt-click = PTH · double-click = layer span (blind/buried) · press the via key again to probe the net under the cursor",
   cut:       "Click on a trace to cut it in two — disconnected halves get separate nets",
   note:      "Click to drop a sticky note · type its text in the inspector · in Select, drag to move / double-click to edit",
@@ -140,6 +140,13 @@ function onPointerDown(e){
     addFreePin(Tools.addPinFor, w);
     UI.refreshInspector(); requestRender();
     return;
+  }
+
+  // Trace tool: Ctrl/Cmd-click a trace to build a multi-selection (its width is then set from
+  // the Trace panel). Only when not mid-route, so drawing clicks are never intercepted.
+  if (Tools.name === "trace" && !Tools.tracePts && (e.ctrlKey || e.metaKey)){
+    const th = hitTest(w.x, w.y);
+    if (th && th.type === "trace"){ UI.ctrlToggleSel(th); requestRender(); return; }
   }
 
   switch (Tools.name){

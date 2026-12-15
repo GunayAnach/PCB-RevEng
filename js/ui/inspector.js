@@ -22,6 +22,9 @@ UI.refreshInspector = () => {
     }
   }
   if (UI.pinSel.length){ UI.inspectMultiPins(); return; }
+  // Trace tool with traces selected: the Trace panel sets the width of the selection AND of
+  // the next routes, so one control covers both.
+  if (typeof Tools !== "undefined" && Tools.name === "trace" && !sel && UI.traceSel.length){ UI.inspectTraceTool(); return; }
   if (UI.traceSel.length){ UI.inspectMultiTraces(); return; }
   if (UI.boxSel && UI.boxSel.length){ UI.inspectBoxSel(); return; }
   if (!sel){
@@ -689,16 +692,28 @@ UI.inspectTraceTool = () => {
   // otherwise it edits State.traceW, the default applied to new traces
   const drawing = !!Tools.tracePts;
   const wPx = drawing ? (Tools.traceWidth || State.traceW) : State.traceW;
+  const nSel = UI.traceSel.length;
   sec.innerHTML = `
-    <div class="insp-title">Trace tool</div>
-    ${inspRow(drawing ? "Width (drawing)" : "New-trace width", UI.traceWidthInputs(wPx, "i-tw"))}
+    <div class="insp-title">Trace tool${nSel ? ` · ${nSel} selected` : ""}</div>
+    ${inspRow(drawing ? "Width (drawing)" : nSel ? "Width (selected + new)" : "New-trace width", UI.traceWidthInputs(wPx, "i-tw"))}
+    ${nSel ? `<div class="insp-actions"><button id="i-twclear" type="button">Clear selection</button></div>` : ""}
     ${inspRow("Placement", `<select id="i-tanglesnap">
        <option value="free">Free (any angle)</option>
        <option value="snap">Snap to 45°</option>
      </select>`)}
     <div class="panel-hint">Shift+W opens a quick width picker (works mid-route too). Angle snap constrains each new segment to 45° steps from the previous point; hold Ctrl for free angle. Pads/vias still snap normally.</div>`;
   box.appendChild(sec);
-  const applyW = (px) => { UI.setTraceWidth(px); UI.refreshInspector(); requestRender(); };
+  const applyW = (px) => {
+    if (!(px > 0)) return;
+    px = Math.max(0.05, px);
+    if (!drawing && nSel){
+      pushUndo("trace width " + nSel + " traces");
+      for (const t of UI.traceSel) t.width = px;
+    }
+    UI.setTraceWidth(px); UI.refreshInspector(); requestRender();
+  };
+  const clr = sec.querySelector("#i-twclear");
+  if (clr) clr.addEventListener("click", () => { UI.traceSel = []; UI.refreshInspector(); UI.refreshNets(); requestRender(); });
   sec.querySelector("#i-twmm").addEventListener("change",  e => applyW((parseFloat(e.target.value)||0) * State.pxPerMm));
   sec.querySelector("#i-twmil").addEventListener("change", e => applyW((parseFloat(e.target.value)||0) * MM_PER_MIL * State.pxPerMm));
   const selEl = sec.querySelector("#i-tanglesnap");
