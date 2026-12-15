@@ -44,12 +44,40 @@ function _kfIsTarget(t){
 
 let _kfBox = null, _kfInput = null, _kfDlg = null;
 
+/* word search: "0402 cap", "sot 23", "c 0402 metric" — every word must match (in any
+   order); spaces, "_" and "-" are interchangeable; common part words map to KiCad's
+   name prefixes (capacitor → C_…, resistor → R_…, led → LED_…). Best matches first. */
+const KF_ALIAS = { capacitor:"c_", cap:"c_", resistor:"r_", res:"r_", inductor:"l_", ind:"l_",
+  diode:"d_", led:"led_", crystal:"crystal", xtal:"crystal", connector:"conn", header:"pinheader",
+  transistor:"sot", mosfet:"sot", switch:"sw_", button:"sw_", fuse:"fuse", battery:"battery" };
+function _kfNorm(s){ return s.toLowerCase().replace(/[\s_\-]+/g, " ").trim(); }
+function kfSearch(query, limit){
+  const toks = _kfNorm(query || "").split(" ").filter(Boolean);
+  if (!toks.length) return [];
+  const scored = [];
+  for (const f of KicadFootprints){
+    const lf = f.toLowerCase(), n = _kfNorm(f), words = n.split(" ");
+    let score = 0, ok = true;
+    for (const t of toks){
+      const al = KF_ALIAS[t];
+      if (al && lf.startsWith(al)){ score += 6; continue; }
+      if (words.includes(t)) score += 4;
+      else if (words.some(w => w.startsWith(t))) score += 3;
+      else if (n.includes(t) || lf.includes(t)) score += 1;
+      else { ok = false; break; }
+    }
+    if (ok) scored.push([score * 1000 - f.length, f]);
+  }
+  scored.sort((a, b) => b[0] - a[0]);
+  return scored.slice(0, limit || 25).map(s => s[1]);
+}
+
 function _kfStyle(){
   if (document.getElementById("kf-style")) return;
   const st = document.createElement("style");
   st.id = "kf-style";
   st.textContent =
-    "#kf-dropdown{z-index:99999;overflow:hidden;background:#1c222b;" +
+    "#kf-dropdown{z-index:99999;overflow:auto;max-height:340px;background:#1c222b;" +
     "border:1px solid #3c4856;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);font-size:12px}" +
     "#kf-dropdown .kf-item{padding:4px 9px;color:#cdd5df;cursor:pointer;white-space:nowrap}" +
     "#kf-dropdown .kf-item:hover,#kf-dropdown .kf-item.sel{background:#2a3340;color:#fff}";
@@ -77,12 +105,7 @@ function _kfShow(input){
   const raw = input.value.trim();
   const colon = raw.lastIndexOf(":");
   const lib = colon >= 0 ? raw.slice(0, colon + 1) : "";
-  const q = (colon >= 0 ? raw.slice(colon + 1) : raw).toLowerCase();
-  if (!q){ _kfHide(); return; }
-  const matches = [];
-  for (const f of KicadFootprints){
-    if (f.toLowerCase().includes(q)){ matches.push(f); if (matches.length >= 10) break; }
-  }
+  const matches = kfSearch(colon >= 0 ? raw.slice(colon + 1) : raw, 25);
   if (!matches.length){ _kfHide(); return; }
   _kfStyle();
   if (!_kfBox){

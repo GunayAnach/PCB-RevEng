@@ -104,6 +104,101 @@ def remember_chat(room, raw):
         pass
 _seq = itertools.count(1)
 
+# ---- @hermes in room chat: the AI reads the message (+ recent chat + board summary) and
+# replies in the room, mentioning the asker so they get a notification. Answers only: chat
+# never edits the board (edits stay with the reviewed AI-editor API).
+import re
+import httpx
+
+AI_MENTION = re.compile(r"@(hermes|ai)\b", re.I)
+AI_BASE = os.environ.get("AI_BASE_URL", "").rstrip("/")
+AI_KEY = os.environ.get("AI_API_KEY", "")
+AI_MODEL = os.environ.get("AI_MODEL", "hermes-agent")
+_ai_busy: set[str] = set()
+
+
+async def _host_ops(r, ops, timeout=20.0):
+    if not r.host:
+        return None
+    cid = str(next(_seq))
+    fut = asyncio.get_running_loop().create_future()
+    r.pending[cid] = fut
+    await r.host.send(_j({"t": "_aiops", "id": cid, "ops": ops, "note": "",
+                          "who": {"id": AI_ID, "name": AI_NAME, "color": AI_COLOR}}))
+    try:
+        return await asyncio.wait_for(fut, timeout)
+    except asyncio.TimeoutError:
+        r.pending.pop(cid, None)
+        return None
+
+
+def _brief(summary):
+    """compact board text for the prompt (refs, values, footprints, nets, pin nets)"""
+    if not summary:
+        return "(board summary unavailable)"
+    lines = [f"Board {summary.get('board')} · {len(summary.get('components', []))} parts · "
+             f"{len(summary.get('traces', []))} traces · {len(summary.get('vias', []))} vias · scale {summary.get('pxPerMm')} px/mm"]
+    for c in summary.get("components", [])[:150]:
+        size = (c.get("fpParams") or {}).get("size") or (c.get("fpParams") or {}).get("pkg") or ""
+        pins = ", ".join(f"{p.get('num')}={p.get('net')}" for p in c.get("pins", []) if p.get("net"))
+        lines.append(f"{c.get('ref')} {c.get('value') or '?'} [{c.get('fpId')} {size}] {c.get('side')}"
+                     + (f" '{c.get('part')}'" if c.get("part") else "") + (f" pins: {pins}" if pins else "")
+                     + (" MOD" if c.get("mod") else ""))
+    lines.append("Nets: " + ", ".join(summary.get("nets", [])[:200]))
+    sel = summary.get("selection")
+    if sel:
+        lines.append(f"Host's current selection: {sel}")
+    return "\n".join(lines)
+
+
+async def _post_ai(r, text):
+    m = {"t": "chat", "from": AI_ID, "name": AI_NAME, "color": AI_COLOR, "text": text[:255]}
+    raw = _j(m)
+    remember_chat(r.name, raw)
+    await r.broadcast(raw)
+
+
+async def ai_answer(r, cm):
+    asker = str(cm.get("name") or "someone")[:32]
+    if r.name in _ai_busy:
+        await _post_ai(r, f"@{asker} I'm still answering the previous question — ask again in a moment.")
+        return
+    _ai_busy.add(r.name)
+    try:
+        await r.broadcast(_j({"t": "_aistatus", "text": f"{AI_NAME} is reading @{asker}'s message…"}))
+        res = await _host_ops(r, [{"op": "summary"}])
+        summary = res[0].get("result") if res and res[0].get("ok") else None
+        chat = "\n".join(f"{h['name']}: {h['text']}" for h in history(r.name)[-25:])
+        system = ("You are Hermes AI, a participant in a live PCB reverse-engineering room (photo tracing tool, "
+                  "KiCad export). Reply in plain text, 1-4 short sentences, under 230 characters, no markdown. "
+                  "Be concrete about refs, nets and footprints. Say clearly when something is unverified from the "
+                  "photos. You cannot change the board from chat: if an edit is needed, say what to change. "
+                  "Do not run tools, commands or file operations for this reply.")
+        user = f"Board:\n{_brief(summary)}\n\nRecent room chat (oldest first):\n{chat}\n\nAnswer {asker}'s latest message."
+        headers = {"Content-Type": "application/json"}
+        if AI_KEY:
+            headers["Authorization"] = f"Bearer {AI_KEY}"
+        async with httpx.AsyncClient(timeout=180) as c:
+            resp = await c.post(f"{AI_BASE}/chat/completions", headers=headers,
+                                json={"model": AI_MODEL, "stream": False,
+                                      "messages": [{"role": "system", "content": system},
+                                                   {"role": "user", "content": user}]})
+        resp.raise_for_status()
+        text = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        text = " ".join(str(text).split())
+        if not text:
+            raise ValueError("empty reply")
+        body = f"@{asker} {text}"
+        # long answers go out as several chat lines (chat caps each line at 255)
+        while body:
+            cut = body if len(body) <= 250 else body[:250].rsplit(" ", 1)[0]
+            await _post_ai(r, cut)
+            body = body[len(cut):].strip()
+    except Exception as e:  # noqa: BLE001
+        await _post_ai(r, f"@{asker} sorry, I couldn't answer ({type(e).__name__}). Try again or ask in Hermes.")
+    finally:
+        _ai_busy.discard(r.name)
+
 
 def _room(name: str) -> Room:
     name = "".join(ch for ch in name if ch.isalnum() or ch in "-_")[:40] or "bench"
@@ -143,6 +238,21 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
                     pass
             if raw.startswith('{"t":"chat"'):
                 remember_chat(r.name, raw)
+                try:
+                    cm = json.loads(raw)
+                except ValueError:
+                    cm = {}
+                if cm.get("name"):
+                    me.name = str(cm["name"])[:32]
+                if cm.get("from") != AI_ID and AI_MENTION.search(str(cm.get("text", ""))):
+                    asyncio.create_task(ai_answer(r, cm))
+            elif raw.startswith('{"t":"hi"') or raw.startswith('{"t":"cur"'):
+                try:
+                    nm = json.loads(raw).get("name")
+                    if nm:
+                        me.name = str(nm)[:32]
+                except ValueError:
+                    pass
             if raw.startswith('{"t":"bye"'):
                 continue   # a bye would drop the whole relay peer on the others
             await r.broadcast(raw, except_=me)

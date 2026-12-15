@@ -91,6 +91,8 @@ const HCLive = {
         HCLive.status((MP.isHost ? "Host" : "Guest") + " in room “" + m.room + "”" +
                       (m.members ? " — " + m.members.length + " connected" : ""));
         HCLive.refreshBtn(); mpRefreshUI();
+      } else if (m.t === "_aistatus"){
+        UI.toast(mpCleanText(m.text));
       } else if (m.t === "_history"){
         const log = document.getElementById("mp-chat-log");
         if (log) log.textContent = "";
@@ -106,7 +108,50 @@ const HCLive = {
       }
       return;
     }
+    if (raw.startsWith('{"t":"chat"')){
+      try { const cm = JSON.parse(raw); if (cm.from !== MP.id && HCLive.mentionsMe(cm.text)) HCLive.notify(cm); } catch(e){}
+    }
     if (HCLive.peer && HCLive.peer.dc.onmessage) HCLive.peer.dc.onmessage({ data: raw });
+  },
+
+  /* ---------- @mentions: "@Name", "@all"; "@hermes" is answered by the server ---------- */
+  mentionsMe(text){
+    const t = String(text || "").toLowerCase(), me = String(MP.name || "").toLowerCase();
+    if (/(^|\s)@(all|everyone|here)\b/.test(t)) return true;
+    return !!me && (t.includes("@" + me) || t.includes("@" + me.replace(/\s+/g, "")));
+  },
+  _unread: 0, _title: document.title,
+  notify(cm){
+    const who = mpCleanName(cm.name) || "Someone", text = mpCleanText(cm.text);
+    // sticky popup (stays until clicked), shown on every tab
+    let stack = document.getElementById("hc-mention-pops");
+    if (!stack){ stack = document.createElement("div"); stack.id = "hc-mention-pops"; document.body.appendChild(stack); }
+    const pop = document.createElement("div"); pop.className = "hc-mention-pop";
+    const w = document.createElement("b"); w.textContent = who + " mentioned you"; w.style.color = mpCleanColor(cm.color);
+    const x = document.createElement("div"); x.textContent = text;
+    pop.append(w, x); pop.title = "Click to dismiss";
+    pop.onclick = () => pop.remove();
+    stack.appendChild(pop);
+    while (stack.childNodes.length > 5) stack.removeChild(stack.firstChild);
+    // sound
+    try {
+      const ac = HCLive._ac || (HCLive._ac = new (window.AudioContext || window.webkitAudioContext)());
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.setValueAtTime(0.12, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.35);
+      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.36);
+    } catch(e){}
+    // tab title + OS notification while the tab is in the background
+    if (document.hidden){
+      HCLive._unread++; document.title = "(" + HCLive._unread + ") @ " + HCLive._title;
+      if ("Notification" in window && Notification.permission === "granted"){
+        try { new Notification(who + " mentioned you", { body: text, tag: "pcbreveng-mention" }); } catch(e){}
+      }
+    }
+  },
+  askNotifyPermission(){
+    if ("Notification" in window && Notification.permission === "default"){
+      try { Notification.requestPermission(); } catch(e){}
+    }
   },
 
   refreshBtn(){
@@ -406,6 +451,23 @@ const HCLive = {
   },
   install(){
     HCLive.injectUI();
+    const mcss = document.createElement("style");
+    mcss.textContent = `#hc-mention-pops{position:fixed;top:56px;right:14px;z-index:99998;display:flex;flex-direction:column;gap:6px;max-width:340px}
+      .hc-mention-pop{background:#2b1630;border:2px solid #ff3df2;border-radius:8px;padding:8px 10px;color:#eee;font-size:12px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+      .hc-mention-pop b{display:block;margin-bottom:3px}
+      .mp-chat-line.hc-mention{background:rgba(255,61,242,.18);border-left:3px solid #ff3df2}`;
+    document.head.appendChild(mcss);
+    const ocl = window.mpChatLine;   // highlight lines that mention me (live + history)
+    window.mpChatLine = function(name, color, text){
+      const r = ocl.apply(this, arguments);
+      if (name !== MP.name && HCLive.mentionsMe(text)){ const log = document.getElementById("mp-chat-log"); log && log.lastChild && log.lastChild.classList.add("hc-mention"); }
+      return r;
+    };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden){ HCLive._unread = 0; document.title = HCLive._title; } });
+    const jb = document.getElementById("hclive-join");
+    if (jb) jb.addEventListener("click", () => HCLive.askNotifyPermission());
+    const ci = document.getElementById("mp-chat-in");
+    if (ci && !ci.placeholder.includes("@")) ci.placeholder = "Message — @name notifies, @hermes asks the AI";
     const ol = window.mpLeave;   // upstream "Leave" also leaves the room
     window.mpLeave = function(){ const r = ol.apply(this, arguments); if (HCLive.ws) HCLive.leave(false); return r; };
     const room = localStorage.getItem(HCLive.LS);

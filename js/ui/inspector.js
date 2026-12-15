@@ -66,6 +66,26 @@ function hcRefForKind(c, kind){
   return true;
 }
 
+/* KiCad chip names carry the package: R_0603_1608Metric, C_0402_1005Metric, LED_0805_2012Metric.
+   When the KiCad fp of an R/C/L chip part changes, resize the board footprint to match, so the
+   pads follow the name (custom pad overrides are dropped — they belonged to the old size). */
+function hcSizeFromKicad(c, val){
+  if (c.fpId !== "chip2") return;
+  const m = /(?:^|[:_])(?:[A-Za-z]+)_(\d{4,5})_\d{4}Metric/i.exec(val || "");
+  if (!m) return;
+  const size = m[1], def = getFootprintDef("chip2");
+  const opts = (def.params.find(p => p.key === "size") || {}).options || [];
+  if (!opts.includes(size)){ UI.toast("Board footprint has no " + size + " size — pads left unchanged"); return; }
+  if (c.fpParams.size === size && !c.fpParams.padOv) return;
+  if (compEditLocked(c)){ UI.toast(c.ref + " is edit-locked"); return; }
+  const p = { ...c.fpParams, size }; delete p.padOv;
+  const fp = generateFootprint("chip2", p);
+  if (!fp || fp.pins.length !== c.pins.length) return;
+  c.fpParams = fp.params || p; delete c._fp;
+  UI.toast(c.ref + " board footprint → " + size);
+  markDirty(); UI.refreshInspector(); requestRender();
+}
+
 function inspRow(label, inputHtml){
   return `<div class="insp-row"><label>${label}</label>${inputHtml}</div>`;
 }
@@ -392,9 +412,16 @@ UI.inspectComponent = (c, selPin) => {
   // a KiCad library that implies a part type (Capacitor_SMD:…, LED_SMD:…) renumbers the
   // reference to the next free one of that type when the field is committed
   sec.querySelector("#i-kicad").addEventListener("change", e => {
-    const lib = (e.target.value.split(":")[0] || "").toLowerCase();
-    const kind = HC_LIB_KIND.find(([re]) => re.test(lib));
+    const val = e.target.value.trim(), colon = val.indexOf(":");
+    const lib = (colon >= 0 ? val.slice(0, colon) : "").toLowerCase();
+    let kind = HC_LIB_KIND.find(([re]) => re.test(lib));
+    if (!kind && colon < 0){   // bare name picked from the search list: infer from its prefix
+      const pre = { c:"capacitor", cp:"cap_pol", r:"resistor", l:"inductor", d:"diode", led:"led", crystal:"crystal", fuse:"fuse" };
+      const k = pre[(/^([A-Za-z]+)_/.exec(val) || [])[1]?.toLowerCase()];
+      if (k) kind = [null, k];
+    }
     if (kind && hcRefForKind(c, kind[1])){ UI.refreshInspector(); UI.refreshNets(); requestRender(); }
+    hcSizeFromKicad(c, val);
   });
   sec.querySelector("#i-sym").addEventListener("change", e => {
     const v = e.target.value;
