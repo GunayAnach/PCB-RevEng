@@ -173,7 +173,8 @@ async def ai_answer(r, cm):
                   "KiCad export). Reply in plain text, 1-4 short sentences, under 230 characters, no markdown. "
                   "Be concrete about refs, nets and footprints. Say clearly when something is unverified from the "
                   "photos. You cannot change the board from chat: if an edit is needed, say what to change. "
-                  "Do not run tools, commands or file operations for this reply.")
+                  "Do not run tools, commands or file operations for this reply. "
+                  "Do not greet or address the user by name — your reply is already prefixed with their @mention.")
         user = f"Board:\n{_brief(summary)}\n\nRecent room chat (oldest first):\n{chat}\n\nAnswer {asker}'s latest message."
         headers = {"Content-Type": "application/json"}
         if AI_KEY:
@@ -188,6 +189,10 @@ async def ai_answer(r, cm):
         text = " ".join(str(text).split())
         if not text:
             raise ValueError("empty reply")
+        # the model often greets the asker itself ("@Gunay …", "Gunay, …") — drop that,
+        # the line already starts with the @mention
+        lead = re.compile(r"^(?:@?(?:" + re.escape(asker) + r"|" + re.escape(asker.replace(" ", "")) + r")\b[\s,:;.!—-]*)+", re.I)
+        text = lead.sub("", text).strip() or text
         body = f"@{asker} {text}"
         # long answers go out as several chat lines (chat caps each line at 255)
         while body:
