@@ -91,6 +91,10 @@ const HCLive = {
         HCLive.status((MP.isHost ? "Host" : "Guest") + " in room “" + m.room + "”" +
                       (m.members ? " — " + m.members.length + " connected" : ""));
         HCLive.refreshBtn(); mpRefreshUI();
+      } else if (m.t === "_history"){
+        const log = document.getElementById("mp-chat-log");
+        if (log) log.textContent = "";
+        for (const it of (m.items || [])) mpChatLine(mpCleanName(it.name), mpCleanColor(it.color), mpCleanText(it.text));
       } else if (m.t === "_joined"){
         MP._lastCore = null; MP._imgSig.clear();             // newcomer gets the full board
         UI.toast("Live: " + mpCleanName(m.name) + " joined");
@@ -142,6 +146,22 @@ const HCLive = {
     for (const id of ids){ if (id !== keep){ const k = mergeNets(keep, id); if (k == null) throw new Error("refusing to short two protected nets (e.g. GND/VCC)"); keep = k; } }
     return keep;
   },
+
+  /* "space":"front"|"back" → x/y, points[], near.dx/dy given in that photo's PIXELS */
+  layerBySide(side){ return (State.layers || []).find(l => l.img && l.side === side); },
+  imgToWorld(l, x, y){
+    const L = layerLinear(l), u = x - l.img.width/2, v = y - l.img.height/2;
+    return { x: l.tx + L.a*u + L.c*v, y: l.ty + L.b*u + L.d*v };
+  },
+  toWorld(o){
+    if (!o || !o.space || o.space === "world") return;
+    const l = HCLive.layerBySide(o.space);
+    if (!l) throw new Error("no " + o.space + " photo layer");
+    if (isFinite(o.x) && isFinite(o.y)){ const w = HCLive.imgToWorld(l, +o.x, +o.y); o.x = w.x; o.y = w.y; }
+    for (const k of ["points", "via"]) if (Array.isArray(o[k])) o[k] = o[k].map(p => HCLive.imgToWorld(l, +(p.x ?? p[0]), +(p.y ?? p[1])));
+    o.space = "world";
+  },
+  sleep(ms){ return new Promise(r => setTimeout(r, ms)); },
   touch(key, x, y){ HCLive._touched.push({ key, x, y }); },
   netName(id){ const n = getNet(id); return n ? n.name : null; },
 
@@ -253,6 +273,55 @@ const HCLive = {
       HCLive.touch("n" + n.id, x, y);
       return { note: n.id };
     },
+    async load_photo(o){
+      const r = await fetch("/api/photo?path=" + encodeURIComponent(o.path));
+      if (!r.ok) throw new Error("photo not found: " + o.path);
+      const blob = await r.blob();
+      const dataURL = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataURL; });
+      const l = addLayerFromImage(img, o.name || o.path.split("/").pop(), dataURL, null);
+      if (o.side){ l.side = o.side; l.mirror = o.side === "back"; }
+      if (o.opacity != null) l.opacity = o.opacity;
+      UI.refreshLayerList(); requestRender();
+      return { layer: l.name, side: l.side, w: img.width, h: img.height };
+    },
+    async autoalign(){
+      const { back } = HC.pickLayers(); const id0 = back && back.imgId;
+      await HC.autoAlign();
+      return { aligned: !!back, baked: !!(back && back.imgId !== id0) };
+    },
+    async align_landmarks(o){
+      const back = HCLive.layerBySide("back"), front = HCLive.layerBySide("front");
+      if (!back || !front) throw new Error("need front and back photo layers");
+      if ((o.back || []).length !== 4 || (o.front || []).length !== 4) throw new Error("need 4 back + 4 front points (photo px, back photo UNmirrored)");
+      Tools.alignPts = [...o.back.map(p => HCLive.imgToWorld(back, p[0], p[1])), ...o.front.map(p => HCLive.imgToWorld(front, p[0], p[1]))];
+      Tools.alignLayer = back; Tools.alignReturnId = back.id;
+      const id0 = back.imgId;
+      applyPointAlign(back);
+      for (let i = 0; i < 120 && back.imgId === id0; i++) await HCLive.sleep(250);
+      return { baked: back.imgId !== id0 };
+    },
+    remove_layer(o){
+      const l = (State.layers || []).find(l => (o.name && l.name === o.name) || (!o.name && l.side === o.side));
+      if (!l) throw new Error("no such layer");
+      State.layers = State.layers.filter(x => x !== l);
+      if (typeof markImagesDirty === "function") markImagesDirty();
+      UI.refreshLayerList(); requestRender();
+      return { removed: l.name };
+    },
+    scale(o){
+      if (!(o.pxPerMm > 0)) throw new Error("pxPerMm > 0 required");
+      State.pxPerMm = +o.pxPerMm; return { pxPerMm: State.pxPerMm };
+    },
+    view(o){
+      if (o.fit) zoomToFit();
+      if (o.opacity != null){ const l = HCLive.layerBySide(o.side || "back"); if (l){ l.opacity = +o.opacity; l.visible = true; UI.refreshLayerList(); } }
+      requestRender(); return { ok: true };
+    },
+    reload(){   // pick up new fork code: flush autosave, then reload (room rejoins itself)
+      setTimeout(async () => { try { if (typeof autosaveTick === "function") await autosaveTick(); } catch(e){} location.reload(); }, 800);
+      return { reloading: true };
+    },
     chat(o){ HCLive.say(o.text); return { ok: true }; },
     point(o){
       let x = o.x, y = o.y;
@@ -262,7 +331,7 @@ const HCLive = {
       return { x, y };
     },
   },
-  READONLY: new Set(["summary", "footprints", "chat", "point"]),
+  READONLY: new Set(["summary", "footprints", "chat", "point", "view"]),
 
   say(text){
     text = mpCleanText(text); if (!text) return;
@@ -278,7 +347,7 @@ const HCLive = {
     mpCursorMsg(m); mpBroadcast(m);
   },
 
-  runAI(m){
+  async runAI(m){
     const results = [];
     const ops = Array.isArray(m.ops) ? m.ops.slice(0, 200) : [];
     const mutates = ops.some(o => o && !HCLive.READONLY.has(o.op));
@@ -287,7 +356,7 @@ const HCLive = {
     for (const o of ops){
       const fn = o && HCLive.OPS[o.op];
       if (!fn){ results.push({ op: o && o.op, ok: false, error: "unknown op" }); continue; }
-      try { results.push({ op: o.op, ok: true, result: fn(o) }); }
+      try { HCLive.toWorld(o); results.push({ op: o.op, ok: true, result: await fn(o) }); }
       catch(e){ results.push({ op: o.op, ok: false, error: String(e.message || e) }); }
     }
     if (mutates){

@@ -30,6 +30,53 @@ def _load(path):
 
 
 def board_mask(img):
+    """Board silhouette = solder-mask hue blob UNION strongly non-background objects
+    (silkscreen, QR code, connectors, coils on the edge), closed and filled. The hue test
+    alone cuts in around white/black parts; the background test alone loses shaded mask."""
+    mh, _ = board_mask_hue(img)
+    mo, _ = board_mask_obj(img)
+    m = cv2.bitwise_or(mh, mo)
+    k = max(5, img.shape[1] // 120) | 1
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    c = max(cnts, key=cv2.contourArea)
+    out = np.zeros_like(m)
+    cv2.drawContours(out, [c], -1, 255, cv2.FILLED)
+    k2 = max(5, img.shape[1] // 90) | 1      # shave thin wires/leads sticking past the edge
+    out = cv2.morphologyEx(out, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k2, k2)))
+    cnts, _ = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    c = max(cnts, key=cv2.contourArea)
+    out = np.zeros_like(m)
+    cv2.drawContours(out, [c], -1, 255, cv2.FILLED)
+    return out, c
+
+
+def board_mask_obj(img):
+    """Everything that is NOT background, filled.
+    Background is modelled from a border band (board must not touch the frame); a pixel is
+    board when its Lab colour is far from that background. Unlike a solder-mask hue test this
+    keeps silkscreen, QR codes, connectors and parts that sit on the board edge inside the
+    outline, so the outline is the real board edge on both sides."""
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (0, 0), 2), cv2.COLOR_BGR2LAB).astype(np.float32)
+    bw = max(8, img.shape[0] // 25)
+    border = np.vstack([lab[:bw].reshape(-1, 3), lab[-bw:].reshape(-1, 3),
+                        lab[:, :bw].reshape(-1, 3), lab[:, -bw:].reshape(-1, 3)])
+    med = np.median(border, 0)
+    spread = np.percentile(np.linalg.norm(border - med, axis=1), 99)
+    d = np.linalg.norm(lab - med, axis=2)
+    thr = max(spread * 1.3, 12.0)
+    m = (d > thr).astype(np.uint8) * 255
+    k = max(3, img.shape[1] // 300) | 1
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k * 3, k * 3)))
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = np.zeros_like(m)
+    big = [c for c in cnts if cv2.contourArea(c) > img.shape[0] * img.shape[1] * 1e-4]
+    cv2.drawContours(out, big, -1, 255, cv2.FILLED)
+    return out, (max(big, key=cv2.contourArea) if big else None)
+
+
+def board_mask_hue(img):
     """Largest solder-mask-coloured blob, filled. Works for green/blue/red/black masks
     on a low-saturation background by picking the dominant saturated hue."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -202,6 +249,131 @@ def _local_hole_refine(F0, B0m, A, mask_full_b, r_scale):
     return An, int(m.sum()), float(np.sqrt((res ** 2).sum(1).mean())), Hn
 
 
+def _contour_full(mask):
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return max(cnts, key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+
+
+def _nearest(p, q):
+    """index of nearest q for each p, and distance (chunked brute force)."""
+    idx = np.empty(len(p), int); dist = np.empty(len(p))
+    for i in range(0, len(p), 256):
+        d = ((p[i:i + 256, None, :] - q[None, :, :]) ** 2).sum(-1)
+        j = d.argmin(1); idx[i:i + 256] = j; dist[i:i + 256] = np.sqrt(d[np.arange(len(j)), j])
+    return idx, dist
+
+
+def _hole_pairs_h(F0, B0, H, mask_b):
+    """Back holes (original back px) located locally in the front around their predicted
+    position under H. Returns src (back px), dst (front px)."""
+    gF = cv2.medianBlur(cv2.cvtColor(F0, cv2.COLOR_BGR2GRAY), 5)
+    gB = cv2.medianBlur(cv2.cvtColor(B0, cv2.COLOR_BGR2GRAY), 5)
+    span = max(F0.shape[:2])
+    r_min, r_max = max(4, span // 250), max(8, span // 40)
+    cb = cv2.HoughCircles(gB, cv2.HOUGH_GRADIENT, dp=1.2, minDist=r_min * 3, param1=120, param2=24,
+                          minRadius=r_min, maxRadius=r_max)
+    if cb is None:
+        return np.zeros((0, 2)), np.zeros((0, 2))
+    cb = [c for c in cb[0] if mask_b[int(min(c[1], mask_b.shape[0] - 1)), int(min(c[0], mask_b.shape[1] - 1))]]
+    rs = math.sqrt(abs(np.linalg.det(H[:2, :2])))
+    win = max(20, span // 50)
+    src, dst = [], []
+    for x, y, r in cb:
+        px, py = _apply(H, np.array([[x, y]]))[0]
+        x0, y0 = int(px - win), int(py - win)
+        if x0 < 0 or y0 < 0 or x0 + 2 * win >= gF.shape[1] or y0 + 2 * win >= gF.shape[0]:
+            continue
+        cf = cv2.HoughCircles(gF[y0:y0 + 2 * win, x0:x0 + 2 * win], cv2.HOUGH_GRADIENT, dp=1.2, minDist=win,
+                              param1=120, param2=18, minRadius=max(3, int(r * rs * 0.7)), maxRadius=int(r * rs * 1.4) + 2)
+        if cf is None:
+            continue
+        cf = cf[0]
+        d = np.hypot(cf[:, 0] + x0 - px, cf[:, 1] + y0 - py)
+        j = int(np.argmin(d))
+        if d[j] < win * 0.7:
+            src.append((x, y)); dst.append((cf[j, 0] + x0, cf[j, 1] + y0))
+    return np.array(src, float).reshape(-1, 2), np.array(dst, float).reshape(-1, 2)
+
+
+def _bg_edges(img):
+    """Edge pixels of 'difference from background' — strongest at the board edge."""
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (0, 0), 2), cv2.COLOR_BGR2LAB).astype(np.float32)
+    bw = max(8, img.shape[0] // 25)
+    border = np.vstack([lab[:bw].reshape(-1, 3), lab[-bw:].reshape(-1, 3),
+                        lab[:, :bw].reshape(-1, 3), lab[:, -bw:].reshape(-1, 3)])
+    d = np.linalg.norm(lab - np.median(border, 0), axis=2)
+    d = cv2.normalize(d, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    e = cv2.Canny(d, 20, 60)
+    ys, xs = np.nonzero(e)
+    return np.c_[xs, ys].astype(np.float64)
+
+
+def _edges_then_holes(F0, B0, mFull, mBfull, H0):
+    """Board-EDGE fit first, then holes as extra constraints.
+    1) ICP on the outlines: sample the back outline, warp with H, pair each sample with the
+       nearest front-outline point, refit a homography (trimmed, shrinking threshold) — this
+       pulls every edge and corner in, with perspective.
+    2) Add locally matched holes (weighted) and refit jointly, rejecting the hole step if it
+       makes the edge fit worse."""
+    cB = _contour_full(mBfull)
+    # target: front EDGE pixels near the predicted outline (front silhouettes are unreliable)
+    eF = _bg_edges(F0)
+    pB = _apply(H0, cB)
+    near = np.zeros(F0.shape[:2], np.uint8)
+    cv2.polylines(near, [pB.astype(np.int32).reshape(-1, 1, 2)], True, 255, max(10, max(F0.shape[:2]) // 25))
+    cF = eF[near[eF[:, 1].astype(int), eF[:, 0].astype(int)] > 0]
+    if len(cF) < 200:
+        cF = _contour_full(mFull)
+    cF = cF[:: max(1, len(cF) // 12000)]
+    cB = cB[:: max(1, len(cB) // 800)]
+    span = max(F0.shape[:2])
+    H = H0.copy()
+
+    def edge_fit(H, thr):
+        p = _apply(H, cB)
+        j, d = _nearest(p, cF)
+        keep = d < max(thr, np.percentile(d, 85))
+        keep &= d < thr * 3
+        return cB[keep], cF[j[keep]], d
+
+    thr = span / 40
+    for _ in range(25):
+        s, t, _ = edge_fit(H, thr)
+        if len(s) < 20:
+            break
+        Hn, _ = cv2.findHomography(s, t, cv2.LMEDS)
+        if Hn is None:
+            break
+        H = Hn / Hn[2, 2]
+        thr = max(span / 600, thr * 0.8)
+    _, _, d_edge = edge_fit(H, thr)
+    edge_only = (H.copy(), float(np.mean(d_edge)))
+
+    hs, hd = _hole_pairs_h(F0, B0, H, mBfull)
+    info = {"edge_mean_px": round(edge_only[1], 2), "holes_used": 0, "hole_rms_px": None}
+    if len(hs) >= 4:
+        Hj = H.copy()
+        for _ in range(5):
+            s, t, _ = edge_fit(Hj, thr)
+            pr = _apply(Hj, hs); ok = np.hypot(*(pr - hd).T) < span / 300
+            if ok.sum() < 4:
+                break
+            w = max(1, len(s) // (2 * int(ok.sum())))     # holes ≈ 1/3 of the total weight
+            S = np.vstack([s] + [hs[ok]] * w); T = np.vstack([t] + [hd[ok]] * w)
+            Hn, _ = cv2.findHomography(S, T, cv2.LMEDS)
+            if Hn is None:
+                break
+            Hj = Hn / Hn[2, 2]
+        _, _, d2 = edge_fit(Hj, thr)
+        pr = _apply(Hj, hs); res = np.hypot(*(pr - hd).T); ok = res < span / 300
+        if ok.sum() >= 8 and np.sqrt((res[ok] ** 2).mean()) < span / 400 and np.mean(d2) <= edge_only[1] * 1.1 + 0.5:
+            H = Hj
+            info = {"edge_mean_px": round(float(np.mean(d2)), 2), "holes_used": int(ok.sum()),
+                    "hole_rms_px": round(float(np.sqrt((res[ok] ** 2).mean())), 2),
+                    "edge_only_mean_px": round(edge_only[1], 2)}
+    return H, info
+
+
 def align_images(F0, B0, mirror=True):
     """mirror=True (default): the back photo is a view from behind, so it must be mirrored
     to overlay the front. Pass mirror="auto" to also try unmirrored.
@@ -303,7 +475,22 @@ def align_images(F0, B0, mirror=True):
             break
         Am, A, iou_aff, hole_rms, holes_matched = An, (An3 @ Fl3)[:2], iou_n, rms, n_in
         method = "holes-affine"
+
+    # Edges first, then holes (full resolution). Starts from the OUTLINE homography of the
+    # best candidate (not the hole fit, which extrapolates badly where there are few holes).
+    H_out = Sf_inv @ best["H"] @ Fl @ Sb
+    H_out /= H_out[2, 2]
+    icp = None
+    try:
+        H_e, icp = _edges_then_holes(F0, B0, mFull, mBfull, H_out)
+        H_full, h_refined, method = H_e, True, "edges+holes" if icp["holes_used"] else "edges"
+        holes_matched = icp["holes_used"] or holes_matched
+        hole_rms = icp["hole_rms_px"] if icp["holes_used"] else hole_rms
+        A = _affine_from_h(H_full, mB_raw, sb)
+    except (cv2.error, ValueError, np.linalg.LinAlgError):
+        pass
     return {
+        "icp": icp,
         "affine": A.tolist(), "iou_affine": round(iou_aff, 4),
         "hole_rms_px": None if hole_rms is None else round(hole_rms, 2),
         "h_refined": h_refined,

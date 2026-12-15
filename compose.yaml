@@ -22,5 +22,8 @@ services:
       - ${PROJECTS_DIR:-/Volumes/AI-Models/OneDrive/Business Projects}:/projects:ro
       # TLS cert lives in a Docker volume, not in OneDrive
       - certs:/certs
+      # chat history of live rooms
+      - data:/data
 volumes:
   certs:
+  data:

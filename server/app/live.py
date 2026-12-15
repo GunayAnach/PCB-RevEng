@@ -66,6 +66,42 @@ class Room:
 
 
 rooms: dict[str, Room] = {}
+
+# ---- chat history: kept per room name (outlives the room), persisted in the data volume ----
+import os
+from pathlib import Path as _P
+DATA = _P(os.environ.get("DATA_DIR", "/data"))
+HIST_MAX = 300
+_hist: dict[str, list] = {}
+
+
+def _hist_file(room):
+    return DATA / f"chat-{room}.json"
+
+
+def history(room):
+    if room not in _hist:
+        try:
+            _hist[room] = json.loads(_hist_file(room).read_text())[-HIST_MAX:]
+        except (OSError, ValueError):
+            _hist[room] = []
+    return _hist[room]
+
+
+def remember_chat(room, raw):
+    try:
+        m = json.loads(raw)
+    except ValueError:
+        return
+    h = history(room)
+    h.append({"name": str(m.get("name", ""))[:32], "color": str(m.get("color", ""))[:9],
+              "text": str(m.get("text", ""))[:255], "ts": int(time.time())})
+    del h[:-HIST_MAX]
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        _hist_file(room).write_text(json.dumps(h))
+    except OSError:
+        pass
 _seq = itertools.count(1)
 
 
@@ -83,6 +119,7 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
     r.members.append(me)
     await me.send(_j({"t": "_role", "host": me.host, "room": r.name,
                               "members": [m.name for m in r.members]}))
+    await me.send(_j({"t": "_history", "items": history(r.name)}))
     if not me.host and r.host:
         # host re-broadcasts its full core on its next tick (newcomer gets the board)
         await r.host.send(_j({"t": "_joined", "name": me.name}))
@@ -104,6 +141,8 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
                     me.mp_id = json.loads(raw).get("from")
                 except ValueError:
                     pass
+            if raw.startswith('{"t":"chat"'):
+                remember_chat(r.name, raw)
             if raw.startswith('{"t":"bye"'):
                 continue   # a bye would drop the whole relay peer on the others
             await r.broadcast(raw, except_=me)
@@ -146,7 +185,7 @@ async def live_cmd(room: str, body: dict):
     await r.host.send(_j({"t": "_aiops", "id": cid, "ops": ops, "note": str(body.get("note", ""))[:255],
                                   "who": {"id": AI_ID, "name": AI_NAME, "color": AI_COLOR}}))
     try:
-        res = await asyncio.wait_for(fut, timeout=float(body.get("timeout", 30)))
+        res = await asyncio.wait_for(fut, timeout=float(body.get("timeout", 120)))
     except asyncio.TimeoutError:
         r.pending.pop(cid, None)
         raise HTTPException(504, "host page did not answer (tab asleep or closed?)")

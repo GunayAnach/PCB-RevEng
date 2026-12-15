@@ -27,7 +27,7 @@ def call(path, body=None):
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, context=CTX, timeout=60) as r:
+        with urllib.request.urlopen(req, context=CTX, timeout=180) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         sys.exit(f"HTTP {e.code}: {e.read().decode()[:300]}")
