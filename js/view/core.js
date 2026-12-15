@@ -18,6 +18,8 @@ const View = {
   ratsnest: false,        // draw straight "airwire" connections between same-net pads/vias
   ratsnestMode: "mst",    // "mst" = minimum-spanning tree over the whole net · "star" = spokes from the selected pad to every same-net pad/via
   hideTraces: false,      // hide all drawn traces (also makes them non-interactive) to read the bare photo/pads
+  hideComponents: false,
+  hideImage: false,
   hideLabels: false,      // hide component reference-designator + value text (declutter dense boards)
   hideVias: false,        // hide all vias (also makes them non-interactive)
   labViaHi: false,        // EXPERIMENTAL: ring under-connected vias

@@ -14,7 +14,7 @@ function hitTest(wx, wy){
   // pins next — only pads that are actually drawn on the current layer are grabbable:
   // a THT (round) pad reaches every copper side, an SMD (rect) pad only shows on its
   // own side (unless its body is visible here — X-ray / "both" / same side)
-  for (let i=State.components.length-1; i>=0; i--){
+  if (!View.hideComponents) for (let i=State.components.length-1; i>=0; i--){
     const c = State.components[i];
     if (Math.hypot(wx-c.x, wy-c.y) > compRadius(c) + tol) continue; // skip far parts entirely
     const s = State.pxPerMm * (c.scale||1);
@@ -48,7 +48,7 @@ function hitTest(wx, wy){
       return { type:"note", note:n };
   }
   // component bodies (hidden-side bodies are not clickable, their pads above still are)
-  for (let i=State.components.length-1; i>=0; i--){
+  if (!View.hideComponents) for (let i=State.components.length-1; i>=0; i--){
     const c = State.components[i];
     if (!compBodyVisible(c)) continue;
     if (pointInComp(c, wx, wy))
@@ -61,6 +61,7 @@ function hitTest(wx, wy){
    hitTest would return first (used so shift-click reaches a part through the
    traces/vias routed across its body) */
 function compBodyAt(wx, wy){
+  if (View.hideComponents) return null;
   for (let i=State.components.length-1; i>=0; i--){
     const c = State.components[i];
     if (!compBodyVisible(c)) continue;
@@ -95,6 +96,7 @@ function pointInCompExtent(comp, wx, wy){
   return mx >= minX - tol && mx <= maxX + tol && my >= minY - tol && my <= maxY + tol;
 }
 function compExtentAt(wx, wy){
+  if (View.hideComponents) return null;
   for (let i=State.components.length-1; i>=0; i--){
     const c = State.components[i];
     if (!compBodyVisible(c)) continue;
@@ -109,6 +111,7 @@ function compExtentAt(wx, wy){
    in the silk gap, or a near-miss beside a pad, falls through to the body) rather than
    only on small discretes with a big clear centre. Mirrors hitTest's pad-visibility. */
 function padHitTight(wx, wy){
+  if (View.hideComponents) return null;
   const tol = 2 / View.zoom;
   for (let i=State.components.length-1; i>=0; i--){
     const c = State.components[i];

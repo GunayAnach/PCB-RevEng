@@ -326,7 +326,7 @@ const HCBoard = {
     const z = View.zoom, fx = View.flip ? -1 : 1, side = (typeof effDrawSide === "function") ? effDrawSide() : "front";
     ctx.save();
     ctx.translate(View.panX + (View._paneDX || 0), View.panY); ctx.scale(z * fx, z);
-    for (const p of State.hcPours){
+    if (!View.hideTraces) for (const p of State.hcPours){
       if (p.pts.length < 2) continue;
       const col = (typeof netColor === "function" && p.netId) ? netColor(p.netId) : "#c87533";
       HCBoard.pathOf(ctx, p);

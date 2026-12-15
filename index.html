@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PCB RevEng - Reverse Engineering Workbench</title>
 
-<link rel="stylesheet" href="css/style.css?v=90">
+<link rel="stylesheet" href="css/style.css?v=91">
 
 </head>
 <body>
@@ -137,9 +137,11 @@
         <span id="status-pad"></span>
         <span id="status-hide" title="Hide layers to declutter — right-click a box to set a hotkey">
           <span class="sh-label">Hide:</span>
+          <label id="tgl-hidecomponents" title="Hide components and pads in the Visual editor"><input type="checkbox" id="chk-hidecomponents">Components</label>
           <label id="tgl-hidetraces" title="Hide traces — hide every drawn trace (they also become non-selectable)"><input type="checkbox" id="chk-hidetraces">Traces</label>
           <label id="tgl-hidevias" title="Hide vias — hide every via (they also become non-selectable)"><input type="checkbox" id="chk-hidevias">Vias</label>
           <label id="tgl-hidelabels" title="Hide labels — hide component reference designators &amp; values"><input type="checkbox" id="chk-hidelabels">Labels</label>
+          <label id="tgl-hideimage" title="Hide all photo layers without changing their individual visibility"><input type="checkbox" id="chk-hideimage">Image</label>
         </span>
       </div>
       <div id="drop-hint">Drop front / back / inner layer photos here<br><small>…or use “+ Add” in the Layers panel</small></div>
@@ -966,10 +968,10 @@
 <script src="js/footprints/misc.js?v=56"></script>
 <script src="js/footprints/custom.js?v=1"></script>
 <script src="js/imagetiles.js?v=1"></script>
-<script src="js/view/core.js?v=95"></script>
+<script src="js/view/core.js?v=96"></script>
 <script src="js/view/geom.js?v=92-pad1"></script>
-<script src="js/view/hittest.js?v=94"></script>
-<script src="js/view/render.js?v=108"></script>
+<script src="js/view/hittest.js?v=95"></script>
+<script src="js/view/render.js?v=109"></script>
 <script src="js/view/draw.js?v=105-pad1-dnp"></script>
 <script src="js/view/overlays.js?v=97"></script>
 <script src="js/layerstack.js?v=55-b1"></script>
@@ -981,7 +983,7 @@
 <script src="js/tools/ops.js?v=129-hc1"></script>
 <script src="js/align.js?v=65"></script>
 <script src="js/alignobj.js?v=2"></script>
-<script src="js/keymap.js?v=70"></script>
+<script src="js/keymap.js?v=71"></script>
 <script src="js/resolver.js?v=49"></script>
 <script src="js/netlist.js?v=98-hc1"></script>
 <script src="js/eagle.js?v=4"></script>
@@ -1008,14 +1010,14 @@
 <script src="js/autosave.js?v=62"></script>
 <script src="js/multiplayer.js?v=18-b2"></script>
 <script src="js/tour.js?v=2"></script>
-<script src="js/main.js?v=150"></script>
+<script src="js/main.js?v=151"></script>
 <script src="js/hc-autoalign.js?v=2"></script>
 <script src="js/hc-mod.js?v=1"></script>
 <script src="js/hc-live.js?v=11"></script>
 <script src="js/hc-padshape.js?v=1"></script>
 <script src="js/hc-photo-automation.js?v=2-b1"></script>
 <script src="js/hc-populated.js?v=2"></script>
-<script src="js/hc-board.js?v=3"></script>
+<script src="js/hc-board.js?v=4"></script>
 <script src="js/hc-transform.js?v=2"></script>
 <script src="js/hc-local-project.js?v=1"></script>
 

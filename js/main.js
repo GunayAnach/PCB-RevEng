@@ -89,6 +89,8 @@ function wireToolbar(){
   $("#btn-split").addEventListener("click", toggleSplit);
   $("#btn-ratsnest").addEventListener("click", toggleRatsnest);
   $("#chk-hidetraces").addEventListener("change", toggleHideTraces);
+  $("#chk-hidecomponents").addEventListener("change", toggleHideComponents);
+  $("#chk-hideimage").addEventListener("change", toggleHideImage);
   $("#chk-hidevias").addEventListener("change", toggleHideVias);
   $("#chk-hidelabels").addEventListener("change", toggleHideLabels);
   $("#btn-stack3d").addEventListener("click", ()=> Stack3D.open());
@@ -143,7 +145,7 @@ function toggleFlip(){
   requestRender();
 }
 
-/* the three "Hide" status-bar checkboxes flip a View flag, keep the box in sync (so a
+/* the "Hide" status-bar checkboxes flip a View flag, keep the box in sync (so a
    hotkey and a click stay consistent), toast, and redraw. The flags are view preferences
    (not project data) so they live in localStorage and are restored on load — see
    restoreHideFlags(): otherwise the browser restores the *checkbox* state on reload but the
@@ -151,7 +153,8 @@ function toggleFlip(){
 const HIDE_KEY = "pcbreveng.hide";
 function saveHideFlags(){
   try { localStorage.setItem(HIDE_KEY, JSON.stringify({
-    traces: View.hideTraces, vias: View.hideVias, labels: View.hideLabels })); } catch(e){}
+    traces: View.hideTraces, vias: View.hideVias, labels: View.hideLabels,
+    components: View.hideComponents, image: View.hideImage })); } catch(e){}
 }
 function restoreHideFlags(){
   let s = {};
@@ -159,9 +162,26 @@ function restoreHideFlags(){
   View.hideTraces = !!s.traces;
   View.hideVias   = !!s.vias;
   View.hideLabels = !!s.labels;
+  View.hideComponents = !!s.components;
+  View.hideImage = !!s.image;
   $("#chk-hidetraces").checked = View.hideTraces;
   $("#chk-hidevias").checked   = View.hideVias;
   $("#chk-hidelabels").checked = View.hideLabels;
+  $("#chk-hidecomponents").checked = View.hideComponents;
+  $("#chk-hideimage").checked = View.hideImage;
+}
+
+function toggleHideComponents(){
+  View.hideComponents = !View.hideComponents;
+  if (View.hideComponents && ["comp", "pin"].includes(UI.sel?.type)) UI.select(null);
+  $("#chk-hidecomponents").checked = View.hideComponents;
+  saveHideFlags(); requestRender();
+}
+
+function toggleHideImage(){
+  View.hideImage = !View.hideImage;
+  $("#chk-hideimage").checked = View.hideImage;
+  saveHideFlags(); requestRender();
 }
 
 function toggleHideTraces(){

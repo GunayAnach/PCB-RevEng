@@ -36,6 +36,8 @@ const KeyActions = [
   { id:"edit.padsize",   label:"Edit selected pad size/pos (drag)", def:"",   run:()=>{ if (UI.sel && UI.sel.type==="pin") enterPadEdit(UI.sel.comp, UI.sel.pinIdx); else UI.toast("Select a pad first"); } },
   { id:"edit.delete",    label:"Delete selection",              def:"Delete", run:()=>deleteSelection() },
   { id:"view.hidetraces",label:"Toggle hide traces",            def:"",       btn:"#tgl-hidetraces", run:()=>toggleHideTraces() },
+  { id:"view.hidecomponents",label:"Toggle hide components",   def:"",       btn:"#tgl-hidecomponents", run:()=>toggleHideComponents() },
+  { id:"view.hideimage",label:"Toggle hide image",              def:"",       btn:"#tgl-hideimage", run:()=>toggleHideImage() },
   { id:"view.hidevias",  label:"Toggle hide vias",              def:"",       btn:"#tgl-hidevias",   run:()=>toggleHideVias() },
   { id:"view.hidelabels",label:"Toggle hide labels",            def:"",       btn:"#tgl-hidelabels", run:()=>toggleHideLabels() },
   { id:"view.xray",      label:"Toggle X-ray overlay",          def:"X",      btn:"#btn-xray",       run:()=>toggleXray() },

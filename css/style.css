@@ -183,6 +183,7 @@ select:focus,input:focus,textarea:focus{outline:1px solid var(--accent);}
 #canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none;}
 #status-bar{
   position:absolute; left:0; right:0; bottom:0; display:flex; gap:18px; align-items:center;
+  flex-wrap:wrap; row-gap:3px;
   background:rgba(20,23,28,.92); border-top:1px solid var(--line);
   padding:3px 12px; font-size:12px; color:var(--fg-dim); pointer-events:none; overflow:hidden;
 }
@@ -192,7 +193,7 @@ select:focus,input:focus,textarea:focus{outline:1px solid var(--accent);}
 #status-pad{color:#ffd24d; font-weight:600;}
 /* compact "hide X" checkboxes on the far right of the status bar (status bar itself is
    pointer-events:none, so re-enable them here) */
-#status-hide{margin-left:auto; flex-shrink:0; display:flex; align-items:center; gap:10px; pointer-events:auto;}
+#status-hide{margin-left:auto; max-width:100%; flex-shrink:0; display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; pointer-events:auto;}
 #status-hide .sh-label{color:var(--fg-dim);}
 #status-hide label{display:inline-flex; align-items:center; gap:3px; cursor:pointer; color:#aeb7c2; user-select:none;}
 #status-hide label:hover{color:#e6ecf3;}

@@ -68,7 +68,7 @@ function render(){
   } else {
     View._paneDX = 0; View._paneSide = null; View._paneLayerId = null; View._paneXray = null;
     // no image layer visible → solid black backdrop so traces read on black
-    if (!State.layers.some(l => l.visible && l.img && l.img.width)) fillBlack(ctx, 0, View.width);
+    if (View.hideImage || !State.layers.some(l => l.visible && l.img && l.img.width)) fillBlack(ctx, 0, View.width);
     drawWorld(ctx);
     drawAlignOverlay(ctx);
     drawRotateGizmo(ctx);
@@ -129,7 +129,7 @@ function renderPane(ctx, x0, w, paneDX, which){
   // a pane showing the X-ray image layer renders in X-ray by itself
   View._paneXray = View.xray || (getLayer(View._paneLayerId)?.side === "xray");
   // no image chosen for this pane → black backdrop
-  if (!(getLayer(View._paneLayerId)?.img?.width)) fillBlack(ctx, x0, w);
+  if (View.hideImage || !getLayer(View._paneLayerId)?.img?.width) fillBlack(ctx, x0, w);
   drawWorld(ctx);
   drawAlignOverlay(ctx);
   ctx.restore();
@@ -185,7 +185,7 @@ function drawWorld(ctx){
 
   // --- image layers ---
   // split view shows only each pane's selected layer; single view shows all visible ones
-  for (const l of State.layers){
+  if (!View.hideImage) for (const l of State.layers){
     if (View.split){ if (l.id !== View._paneLayerId) continue; }
     else if (!l.visible) continue;
     if (!l.img || !l.img.width) continue;
@@ -259,7 +259,7 @@ function drawWorld(ctx){
   }
 
   // --- components (other-side parts: pads only, dimmed) ---
-  for (const c of State.components) drawComponent(ctx, c, selNet, !compBodyVisible(c));
+  if (!View.hideComponents) for (const c of State.components) drawComponent(ctx, c, selNet, !compBodyVisible(c));
 
   // --- vias (drawn AFTER components so a via inside a pad stays visible) ---
   // "hide vias" is a hard override — like "hide traces" it also suppresses the focused-net
