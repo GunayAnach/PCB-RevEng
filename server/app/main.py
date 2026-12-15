@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import align as aligner
-from . import live, auto_trace, auto_via
+from . import live, auto_trace, auto_via, board_geom
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
 PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
@@ -34,6 +34,7 @@ app = FastAPI(title="PCB RevEng", docs_url=None, redoc_url=None)
 app.include_router(live.router)
 app.include_router(auto_trace.router)
 app.include_router(auto_via.router)
+app.include_router(board_geom.router)
 
 
 @app.middleware("http")

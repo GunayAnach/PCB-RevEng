@@ -123,6 +123,10 @@ function exportGerberLayer(side){
     const dia = 2 * (v.r || State.viaR) / pxPerMm;
     if (dia > 0) flashes.push({ dia, x:v.x, y:v.y });
   }
+  // HC fork: copper pours on this side as filled regions
+  if (typeof HCBoard !== "undefined") for (const pr of (State.hcPours || [])){
+    if (pr.side === side && pr.pts.length >= 3) regions.push(HCBoard.flatten(pr, 12));
+  }
   // traces on this side
   for (const t of State.traces){
     if (t.side !== side || !t.points || t.points.length < 2) continue;
@@ -187,7 +191,18 @@ function exportGerberLayer(side){
 /* every copper layer as [{name,text}] */
 function exportGerbers(){
   const base = gerberBaseName();
-  return availableSides().map(side => ({ name: base + "." + gerberExt(side), text: exportGerberLayer(side) }));
+  const files = availableSides().map(side => ({ name: base + "." + gerberExt(side), text: exportGerberLayer(side) }));
+  // HC fork: board outline → Edge.Cuts (GKO)
+  const o = (typeof HCBoard !== "undefined") ? HCBoard.outlinePoly() : null;
+  if (o){
+    const k = State.pxPerMm || 10, CX = (x) => Math.round(x / k * 1e6), CY = (y) => Math.round(-y / k * 1e6);
+    const L = ["G04 PCB RevEng - board outline *", "%TF.GenerationSoftware,PCB RevEng*%", "%TF.FileFunction,Profile,NP*%",
+               "%FSLAX46Y46*%", "%MOMM*%", "%LPD*%", "%ADD10C,0.100*%", "G01*", "D10*"];
+    o.concat([o[0]]).forEach((p, i) => L.push("X" + CX(p.x) + "Y" + CY(p.y) + (i ? "D01" : "D02") + "*"));
+    L.push("M02*");
+    files.push({ name: base + ".GKO", text: L.join("\n") + "\n" });
+  }
+  return files;
 }
 
 /* human-readable summary + first-layer sample, shown in the export dialog preview */

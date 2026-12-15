@@ -50,6 +50,8 @@ const State = {
   traces: [],           // {id,side,netId,points:[{x,y}],width}
   notes: [],            // {id,x,y,text,color} — freeform sticky-note annotations pinned to board coords
   schWires: [],         // schematic-editor wires: {id,netId,points:[{x,y}mm],a:{comp,pin}|null,b:{comp,pin}|null}
+  hcOutline: [],        // HC fork: board outline contours [{id,pts:[{x,y,type,hin,hout}]}]
+  hcPours: [],          // HC fork: copper pours [{id,side,netId,pts:[...]}]
   schLabels: [],        // schematic net labels: {id,comp,pin,dx,dy} on a pin tip, or {id,wire,x,y,dx,dy} on a wire (dx,dy = text offset mm from the anchor)
   nets: [],             // {id,name,color,auto}
   xlinks: [],           // off-page connector links: {id, a:compId, b:compId, map:[[pinNumA,pinNumB],…]|null} (null = all pins by number); project-global like nets
@@ -68,7 +70,7 @@ function nextId(){ return State._id++; }
    page can carry the same net as its counterpart on another. The classic top-level
    State.components / State.layers / … are ALIASES of the active board's arrays —
    switching a page just repoints them, so all editor code keeps working untouched. */
-const BOARD_COLS = ["layers","components","vias","traces","notes","schWires","schLabels"];
+const BOARD_COLS = ["layers","components","vias","traces","notes","schWires","schLabels","hcOutline","hcPours"];
 
 /* "PCB n", counting up from the page count until the name is free — naming by
    boards.length alone collides after a middle page is deleted
@@ -82,7 +84,7 @@ function nextBoardName(){
 function makeBoard(name){
   return { id: nextId(), name: name || nextBoardName(),
            layerCount: 2,
-           layers:[], components:[], vias:[], traces:[], notes:[], schWires:[], schLabels:[] };
+           layers:[], components:[], vias:[], traces:[], notes:[], schWires:[], schLabels: [], hcOutline: [], hcPours: [] };
 }
 State.boards = [{ id: nextId(), name: "PCB 1", layerCount: State.layerCount,
                   layers: State.layers, components: State.components, vias: State.vias,
@@ -426,7 +428,7 @@ function snapshot(){
       // isn't reported as an "edit" by diffSnapshots / selectiveUndo.
       components: b.components.map(c => { const { _fp, ...rest } = c; return rest; }),
       vias: b.vias, traces: b.traces, notes: b.notes,
-      schWires: b.schWires, schLabels: b.schLabels,
+      schWires: b.schWires, schLabels: b.schLabels, hcOutline: b.hcOutline || [], hcPours: b.hcPours || [],
       layersMeta: b.layers.map(_layerMeta),
     })),
   });
@@ -440,7 +442,7 @@ function _wrapLegacyBoards(s){
     id: (State.boards[0] && State.boards[0].id) || 0, name: "PCB 1",
     layerCount: s.layerCount || 2,
     components: s.components || [], vias: s.vias || [], traces: s.traces || [],
-    notes: s.notes || [], schWires: s.schWires || [], schLabels: s.schLabels || [],
+    notes: s.notes || [], schWires: s.schWires || [], schLabels: s.schLabels || [], hcOutline: s.hcOutline || [], hcPours: s.hcPours || [],
     layersMeta: s.layersMeta || null, layers: s.layers || null,
   }];
   s.boardIdx = 0;
@@ -514,7 +516,7 @@ function applySnapshot(json){
     comps.forEach(c => { c._fp = null; });   // snapshots no longer carry _fp — regenerate on demand
     return { id: sb.id, name: sb.name || "PCB", layerCount: sb.layerCount || 2,
              layers, components: comps, vias: sb.vias || [], traces: sb.traces || [],
-             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [] };
+             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [], hcOutline: sb.hcOutline || [], hcPours: sb.hcPours || [] };
   });
   // layers added after this snapshot → keep them on their (surviving) board
   for (const [id, l] of liveLayers){
@@ -796,7 +798,7 @@ function serializeProject(){
       // shift-click → schematic jump) on loaded-but-not-freshly-placed parts.
       components: b.components.map(c => { const { _fp, ...rest } = c; return rest; }),
       vias: b.vias, traces: b.traces, notes: b.notes,
-      schWires: b.schWires, schLabels: b.schLabels,
+      schWires: b.schWires, schLabels: b.schLabels, hcOutline: b.hcOutline || [], hcPours: b.hcPours || [],
       layers: b.layers.map(_serializeLayer),
     })),
   });
@@ -846,10 +848,10 @@ function loadProject(json, done){
     return { id: sb.id != null ? sb.id : bi, name: sb.name || ("PCB " + (bi + 1)),
              layerCount: sb.layerCount || 2,
              layers: [], components: comps, vias: sb.vias || [], traces: sb.traces || [],
-             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [] };
+             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [], hcOutline: sb.hcOutline || [], hcPours: sb.hcPours || [] };
   });
   if (!State.boards.length) State.boards = [{ id: 0, name: "PCB 1", layerCount: 2,
-    layers: [], components: [], vias: [], traces: [], notes: [], schWires: [], schLabels: [] }];
+    layers: [], components: [], vias: [], traces: [], notes: [], schWires: [], schLabels: [], hcOutline: [], hcPours: [] }];
   State.boardIdx = Math.max(0, Math.min(State.boards.length - 1, s.boardIdx || 0));
   const ab = State.boards[State.boardIdx];
   for (const col of BOARD_COLS) State[col] = ab[col];
@@ -921,7 +923,7 @@ function resetProject(){
   State._id = 1;
   State.boards = [{ id: nextId(), name: "PCB 1", layerCount: 2,
                     layers: [], components: [], vias: [], traces: [],
-                    notes: [], schWires: [], schLabels: [] }];
+                    notes: [], schWires: [], schLabels: [], hcOutline: [], hcPours: [] }];
   State.boardIdx = 0;
   for (const col of BOARD_COLS) State[col] = State.boards[0][col];
   if (typeof Sch !== "undefined" && Sch.clearSelection){ Sch.clearSelection(); Sch._entered = false; }

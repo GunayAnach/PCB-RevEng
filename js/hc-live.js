@@ -285,6 +285,8 @@ const HCLive = {
         traces: State.traces.map(t => ({ id: t.id, side: t.side, net: HCLive.netName(t.netId), n: t.points.length, mod: !!t.mod })),
         vias: State.vias.map(v => ({ id: v.id, x: Math.round(v.x), y: Math.round(v.y), net: HCLive.netName(v.netId), kind: v.kind })),
         notes: (State.notes || []).map(n => ({ id: n.id, text: n.text })),
+        outline: (State.hcOutline && State.hcOutline[0]) ? State.hcOutline[0].pts.length + " anchors" : null,
+        pours: (State.hcPours || []).map(p => ({ id: p.id, side: p.side, net: HCLive.netName(p.netId), anchors: p.pts.length })),
         selection: UI.sel ? (UI.sel.comp ? { comp: UI.sel.comp.ref, pin: UI.sel.pinIdx != null ? UI.sel.comp.pins[UI.sel.pinIdx]?.num : undefined } : { type: UI.sel.type }) : null,
       };
     },

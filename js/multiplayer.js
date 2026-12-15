@@ -562,10 +562,10 @@ function mpApplyCore(coreStr){
              layerCount: sb.layerCount || 2,
              layers: (sb.layers || []).map(adoptLayer),
              components: comps, vias: sb.vias || [], traces: sb.traces || [],
-             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [] };
+             notes: sb.notes || [], schWires: sb.schWires || [], schLabels: sb.schLabels || [], hcOutline: sb.hcOutline || [], hcPours: sb.hcPours || [] };
   });
   if (!State.boards.length) State.boards = [{ id: 0, name: "PCB 1", layerCount: 2,
-    layers: [], components: [], vias: [], traces: [], notes: [], schWires: [], schLabels: [] }];
+    layers: [], components: [], vias: [], traces: [], notes: [], schWires: [], schLabels: [], hcOutline: [], hcPours: [] }];
   let bIdx = State.boards.findIndex(b => b.id === curBoardId);
   if (bIdx < 0) bIdx = Math.min(State.boardIdx, State.boards.length - 1);
   State.boardIdx = Math.max(0, bIdx);

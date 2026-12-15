@@ -152,6 +152,7 @@ Stack3D._bounds = function(){
       const wp = pinWorldPos(c, fpin); ext(wp.x, wp.y);
     }
   }
+  if (typeof HCBoard !== "undefined"){ const o = HCBoard.outlinePoly(); if (o) for (const p of o) ext(p.x, p.y); }
   if (!any){ minX=-50;maxX=50;minY=-50;maxY=50; }
   return { cx:(minX+maxX)/2, cy:(minY+maxY)/2, w:(maxX-minX)||1, h:(maxY-minY)||1, minX, minY, maxX, maxY };
 };
@@ -298,7 +299,8 @@ Stack3D.render = function(){
   // the substrate rect, cropped to the section box when clipping is on
   const rX0 = cl.on ? Math.max(b.minX, cl.x0) : b.minX, rX1 = cl.on ? Math.min(b.maxX, cl.x1) : b.maxX;
   const rY0 = cl.on ? Math.max(b.minY, cl.y0) : b.minY, rY1 = cl.on ? Math.min(b.maxY, cl.y1) : b.maxY;
-  const corners = [[rX0,rY0],[rX1,rY0],[rX1,rY1],[rX0,rY1]];
+  const _outl = (typeof HCBoard !== "undefined" && !cl.on) ? HCBoard.outlinePoly() : null;   // HC fork: real board shape
+  const corners = _outl ? _outl.map(p => [p.x, p.y]) : [[rX0,rY0],[rX1,rY0],[rX1,rY1],[rX0,rY1]];
   for (let li=0; li<sides.length; li++){
     if (this._layerClipped(li)) continue;
     if (rX1 <= rX0 || rY1 <= rY0) break;       // section box empty → no planes

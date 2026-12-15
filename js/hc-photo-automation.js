@@ -126,7 +126,8 @@ const HCPhoto = {
     const form=new FormData();
     form.set('front',await blob(this.renderLayer(F,x0,y0,w,h,s)),'front.png');
     form.set('back',await blob(this.renderLayer(B,x0,y0,w,h,s)),'back.png');
-    form.set('meta',JSON.stringify({pxPerMm:pxmm,exclude,known,tolMm:0.45}));
+    const num=(id,d)=>{const v=parseFloat((document.getElementById(id)||{}).value);return isFinite(v)?v:d;};
+    form.set('meta',JSON.stringify({pxPerMm:pxmm,exclude,known,tolMm:num('hc-via-tol',0.45),minFront:num('hc-via-front',0.55)}));
     const r=await fetch('/api/auto-via',{method:'POST',body:form,signal:AbortSignal.timeout(120000)});
     if(!r.ok)throw Error(`Detect Vias: HTTP ${r.status}. ${(await r.text()).slice(0,150)}`);
     const out=await r.json();
