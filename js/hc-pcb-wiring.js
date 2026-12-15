@@ -88,26 +88,49 @@ const HCPcbWiring = {
       `Last trace: ${refs.slice(0,4).join(' ↔ ')}${refs.length>4?' …':''} · linked in schematic`:
       'Last trace: no pad-to-pad link verified yet';
   },
+  drawWires(ctx,comps,geo){
+    if(!this.result || !$("#sch-pcb-overlay").checked) return;
+    const focus=Sch.hotPin ? {comp:Sch.hotPin.comp,pinIdx:Sch.hotPin.pin} : UI.sel;
+    const selected=focus?.comp && focus.pinIdx!=null ? this.result.byPad.get(focus.comp.id+':'+focus.pinIdx) : null;
+    const groups=new Map(), boxes=[];
+    for(const c of comps){
+      const g=geo.get(c.id); if(!g) continue;
+      const swap=schRotOf(c)%180!==0, w=(swap?g.bh:g.bw)/2, h=(swap?g.bw:g.bh)/2;
+      boxes.push([schX2S(c.schX-w),schY2S(c.schY-h),schX2S(c.schX+w),schY2S(c.schY+h)]);
+      c.pins.forEach((pin,i)=>{
+        const a=this.result.byPad.get(c.id+':'+i), pg=g.pins[i];
+        if(a?.state!=='linked'||!pg) return;
+        const q=schPinPos(c,i,geo); if(!q) return;
+        if(!groups.has(a.group)) groups.set(a.group,{island:a.island,pins:[]});
+        groups.get(a.group).pins.push([{x:schX2S(q.x),y:schY2S(q.y)}]);
+      });
+    }
+    // Draw a short tree per verified copper island, not one per net name.
+    // Try both 90° elbows and use the one that crosses fewer symbol bodies.
+    const cost=(x,y,u,v)=>boxes.reduce((n,[l,t,r,b])=>n+Number(
+      Math.max(x,u)>l+.01 && Math.min(x,u)<r-.01 &&
+      Math.max(y,v)>t+.01 && Math.min(y,v)<b-.01),0);
+    let x0,y0;
+    const route={moveTo(x,y){x0=x;y0=y;ctx.moveTo(x,y);},lineTo(x,y){
+      if(Math.abs(x-x0)>.01 && Math.abs(y-y0)>.01){
+        if(cost(x0,y0,x,y0)+cost(x,y0,x,y)<=cost(x0,y0,x0,y)+cost(x0,y,x,y)) ctx.lineTo(x,y0);
+        else ctx.lineTo(x0,y);
+      }
+      ctx.lineTo(x,y);
+    }};
+    ctx.save();ctx.lineJoin='round';
+    for(const [id,g] of groups){
+      const hot=selected?.state==='linked' && selected.group===id;
+      ctx.strokeStyle=g.island?'#e9b854':'#5cdda2';
+      ctx.lineWidth=hot ? 2.6 : 1.5;
+      ctx.globalAlpha=hot ? 1 : (selected?.state==='linked' ? .56 : .86);
+      ctx.beginPath();schPathGroups(route,g.pins);ctx.stroke();
+    }
+    ctx.restore();
+  },
   draw(ctx,comps,geo){
     if(!this.result || !$("#sch-pcb-overlay").checked) return;
     ctx.save();
-    // Draw the focused copper island as links so it is easy to follow without
-    // covering the full schematic with crossings from all nets at once.
-    const focus=Sch.hotPin ? {comp:Sch.hotPin.comp,pinIdx:Sch.hotPin.pin} : UI.sel;
-    if(focus?.comp && focus.pinIdx!=null){
-      const target=this.result.byPad.get(focus.comp.id+':'+focus.pinIdx);
-      if(target?.state==='linked'){
-        const pts=[];
-        for(const c of comps) c.pins.forEach((pin,i)=>{
-          const a=this.result.byPad.get(c.id+':'+i);
-          if(a?.state!=='linked' || a.group!==target.group) return;
-          const pos=schPinPos(c,i,geo);
-          if(pos) pts.push([{x:schX2S(pos.x),y:schY2S(pos.y)}]);
-        });
-        ctx.strokeStyle='#5cdda2';ctx.globalAlpha=.65;ctx.lineWidth=1.5;
-        ctx.beginPath();schPathGroups(ctx,pts);ctx.stroke();ctx.globalAlpha=1;
-      }
-    }
     for(const c of comps){
       const g=geo.get(c.id);
       c.pins.forEach((pin,i)=>{

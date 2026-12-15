@@ -909,6 +909,7 @@ Sch.render = () => {
   const conn = schConnectivity(comps, geo);
   // Ratlines are schematic routing guides, not evidence that the PCB net is open.
   if ($("#sch-routing-guides").checked) schDrawRatlines(ctx, comps, geo, conn);
+  HCPcbWiring.drawWires(ctx, comps, geo);
   schDrawWires(ctx, conn);
   schDrawJunctions(ctx);
   for (const c of comps) schDrawSymbol(ctx, c, geo.get(c.id));

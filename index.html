@@ -201,7 +201,7 @@
     <div id="sch-canvas-wrap"><canvas id="sch-canvas"></canvas></div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 8px">
       <button type="button" id="sch-pcb-check" title="Recheck PCB copper and jump to pads that need review">Check PCB wiring</button>
-      <label title="Show connections derived from drawn tracks and vias, without editing the hand-drawn schematic"><input type="checkbox" id="sch-pcb-overlay" checked> PCB links</label>
+      <label title="Draw schematic wires for verified PCB copper links without rewriting manual wires"><input type="checkbox" id="sch-pcb-overlay" checked> PCB-derived wires</label>
       <span class="panel-hint">Green: linked through PCB copper · Amber: unverified or split · Red: conflicting copper</span>
     </div>
   </div>
@@ -1031,8 +1031,8 @@
 <script src="js/fpdialog.js?v=72"></script>
 
 <script src="js/quickadd.js?v=22"></script>
-<script src="js/hc-pcb-wiring.js?v=1"></script>
-<script src="js/schematic.js?v=78"></script>
+<script src="js/hc-pcb-wiring.js?v=2"></script>
+<script src="js/schematic.js?v=79"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
 <script src="js/projects.js?v=10"></script>
