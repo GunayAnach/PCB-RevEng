@@ -1,0 +1,125 @@
+"""PCB RevEng server (HouseControl fork of gamerpaddy/PCB-RevEng).
+
+- Serves the PCB RevEng web app (repo root, read-only).
+- /ai/v1/*  : OpenAI-compatible relay. The browser uses a dummy key; this server
+              adds the real credential (Hermes API server by default), so provider
+              keys never reach the browser.
+- /api/align: OpenCV front/back photo alignment (see align.py); images uploaded by the app.
+- /api/photos, /api/photo: read-only access to project photos under PROJECTS_DIR.
+"""
+import os
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+import json
+
+import cv2
+import numpy as np
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from . import align as aligner
+
+APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
+PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
+AI_BASE = os.environ.get("AI_BASE_URL", "").rstrip("/")
+AI_KEY = os.environ.get("AI_API_KEY", "")
+AI_TIMEOUT = float(os.environ.get("AI_TIMEOUT", "600"))
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+
+app = FastAPI(title="PCB RevEng", docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def no_dotfiles(request: Request, call_next):
+    # never serve .git, .env etc. from the repo root
+    if "/." in request.url.path:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return await call_next(request)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "app_dir": APP_DIR.is_dir(), "projects": PROJECTS.is_dir(),
+            "ai_base": AI_BASE, "ai_key_set": bool(AI_KEY)}
+
+
+# ---------- AI relay ----------
+@app.api_route("/ai/v1/{path:path}", methods=["GET", "POST"])
+async def ai_relay(path: str, request: Request):
+    if path not in ("chat/completions", "models"):
+        raise HTTPException(404, "only /chat/completions and /models are relayed")
+    headers = {"Content-Type": "application/json"}
+    if AI_KEY:
+        headers["Authorization"] = f"Bearer {AI_KEY}"
+    body = await request.body() if request.method == "POST" else None
+    try:
+        async with httpx.AsyncClient(timeout=AI_TIMEOUT) as c:
+            r = await c.request(request.method, f"{AI_BASE}/{path}", content=body, headers=headers)
+    except httpx.HTTPError as e:
+        return JSONResponse({"error": {"message": f"relay: {type(e).__name__}: {e}"}}, status_code=502)
+    return Response(r.content, status_code=r.status_code,
+                    media_type=r.headers.get("content-type", "application/json"))
+
+
+# ---------- project photos (read-only) ----------
+def _safe(rel: str) -> Path:
+    root = PROJECTS.resolve()
+    p = (PROJECTS / rel).resolve()
+    if p != root and root not in p.parents:
+        raise HTTPException(404)
+    return p
+
+
+@app.get("/api/photos")
+def photos(path: str = ""):
+    base = _safe(path)
+    if not base.is_dir():
+        raise HTTPException(404)
+    dirs = sorted(d.name for d in base.iterdir() if d.is_dir() and not d.name.startswith("."))
+    files = sorted(f.name for f in base.iterdir() if f.suffix.lower() in IMG_EXT)
+    return {"path": path, "dirs": dirs, "photos": files}
+
+
+@app.get("/api/photo")
+def photo(path: str):
+    p = _safe(path)
+    if p.suffix.lower() not in IMG_EXT or not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+# ---------- alignment ----------
+@app.post("/api/align")
+async def align(front: UploadFile = File(...), back: UploadFile = File(...), mirror: str = Form("true")):
+    """Multipart: front, back image files (as the app holds them). Returns affine + homography
+    mapping BACK image px -> FRONT image px."""
+    try:
+        F = aligner.decode(await front.read())
+        B = aligner.decode(await back.read())
+        mir = "auto" if mirror == "auto" else mirror.lower() in ("1", "true", "yes")
+        return await run_in_threadpool(aligner.align_images, F, B, mir)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/warp")
+async def warp(image: UploadFile = File(...), H: str = Form(...), width: int = Form(...), height: int = Form(...)):
+    """Warp an uploaded photo with 3x3 homography H into a width x height canvas (JPEG).
+    Used to bake perspective-correct front/back alignment into the back layer's pixels."""
+    try:
+        img = aligner.decode(await image.read())
+        Hm = np.array(json.loads(H), float).reshape(3, 3)
+        if not (0 < width <= 12000 and 0 < height <= 12000):
+            raise ValueError("bad size")
+        out = await run_in_threadpool(cv2.warpPerspective, img, Hm, (width, height), None,
+                                      cv2.INTER_CUBIC, cv2.BORDER_CONSTANT, (0, 0, 0))
+        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 93])
+        return Response(buf.tobytes(), media_type="image/jpeg")
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="app")

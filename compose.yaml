@@ -1,0 +1,26 @@
+services:
+  pcb-reveng:
+    build: .
+    image: pcb-reveng:dev
+    container_name: pcb-reveng
+    restart: unless-stopped
+    ports:
+      - "8780:8780"
+      - "8443:8443"
+    environment:
+      APP_DIR: /app/web
+      PROJECTS_DIR: /projects
+      LAN_IP: ${LAN_IP:-}
+      # OpenAI-compatible upstream. Default: Hermes API server on the Studio host.
+      AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:8642/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+    volumes:
+      # Live-mount code for development (no rebuild needed for edits)
+      - .:/app/web:ro
+      - ./server/app:/app/app:ro
+      # Photos to work from (read-only)
+      - ${PROJECTS_DIR:-/Volumes/AI-Models/OneDrive/Business Projects}:/projects:ro
+      # TLS cert lives in a Docker volume, not in OneDrive
+      - certs:/certs
+volumes:
+  certs:
