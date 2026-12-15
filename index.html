@@ -104,7 +104,7 @@
         <button type="button" id="hc-photo-trace">AutoTrace</button>
         <progress id="hc-photo-trace-progress" aria-label="AutoTrace is scanning the photos" hidden></progress>
         <p id="hc-photo-trace-status" class="panel-hint" role="status" aria-live="polite">Check that the pads sit on the photo before running AutoTrace.</p>
-        <p><label><input type="checkbox" id="hc-photo-aligned"> Pads aligned to photos</label></p>
+        <p><label><input type="checkbox" id="hc-photo-aligned" aria-describedby="hc-photo-aligned-help"> Pads aligned to photos</label><br><small id="hc-photo-aligned-help">Check after the drawn pads line up with the real pads. This unlocks AutoTrace; it does not move or align anything.</small></p>
         <details><summary>Trace contrast settings</summary>
           <label>Copper <select id="hc-photo-polarity"><option value="bright">Lighter than mask</option><option value="dark">Darker than mask</option></select></label>
           <label>Contrast threshold <input id="hc-photo-sensitivity" type="number" value="12" min="4" max="40" style="width:4em"></label>
@@ -1029,7 +1029,7 @@
 <script src="js/hc-padshape.js?v=1"></script>
 <script src="js/hc-photo-automation.js?v=2-b3"></script>
 <script src="js/hc-populated.js?v=2"></script>
-<script src="js/hc-board.js?v=5"></script>
+<script src="js/hc-board.js?v=6"></script>
 <script src="js/hc-transform.js?v=3"></script>
 <script src="js/hc-local-project.js?v=1"></script>
 

@@ -454,7 +454,8 @@ const HCBoard = {
     new MutationObserver(() => { st.textContent = $("hc-photo-status").textContent; }).observe($("hc-photo-status"), { childList: true, characterData: true, subtree: true });
 
     // exclusive accordion (native `name` where supported, JS fallback) + edit mode per step
-    const all = [...wrap.querySelectorAll("details")];
+    // Nested details (Trace contrast settings) aren't accordion steps.
+    const all = [...wrap.children].filter(d => d.matches("details"));
     all.forEach((d, i) => d.addEventListener("toggle", () => {
       if (d.open) all.forEach(o => { if (o !== d) o.open = false; });
       if (i === 0){ if (d.open){ if (HCBoard.outline()) HCBoard.start("outline"); } else if (HCBoard.edit && HCBoard.edit.kind === "outline") HCBoard.stop(); }
