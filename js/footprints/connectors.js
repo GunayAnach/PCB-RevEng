@@ -68,6 +68,25 @@ Footprints.register({
 });
 
 Footprints.register({
+  id:"jst_ph_smt_ra", name:"JST PH 2-pin 2.0 mm SMT side-entry", prefix:"J", params:[],
+  gen(){
+    return {label:"JST PH 2-pin SMT", body:{w:7.9,h:5.7},
+      kicad:"Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal",
+      pins:[_pin(1,-1,0,{w:1,h:3.5}),_pin(2,1,0,{w:1,h:3.5}),
+        _pin("MP",-3.35,5.75,{w:1.5,h:3.4}),_pin("MP",3.35,5.75,{w:1.5,h:3.4})]};
+  }
+});
+
+Footprints.register({
+  id:"tact6_tht", name:"6 mm tactile pushbutton, four through-hole legs", prefix:"SW", params:[],
+  gen(){
+    const pad={shape:"circle",w:2,h:2,hole:1.1};
+    return {label:"6 mm tactile switch", body:{w:6,h:6}, kicad:"Button_Switch_THT:SW_PUSH_6mm_H8mm",
+      pins:[_pin(1,-3.25,-2.25,pad),_pin(1,3.25,-2.25,pad),_pin(2,-3.25,2.25,pad),_pin(2,3.25,2.25,pad)]};
+  }
+});
+
+Footprints.register({
   id:"jstxh", name:"JST-XH / Molex 1×N", prefix:"J",
   params:[{key:"pins",label:"Pins",type:"int",def:3,min:2,max:16,step:1},
           {key:"pitch",label:"Pitch mm",type:"select",def:"2.5",options:["1.25","1.5","2.0","2.5"]}],
