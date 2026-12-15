@@ -195,13 +195,14 @@ UI.wireFpSearch = () => {
   loadKicadFootprints();
   document.addEventListener("input", e => { if (!_kfPicking && _kfIsTarget(e.target)) _kfShow(e.target); }, true);
   document.addEventListener("focusin", e => { if (_kfIsTarget(e.target)) _kfShow(e.target); });
-  document.addEventListener("keydown", e => {
+  // window + capture: runs before the app's own hotkeys (arrow nudge, tour, Enter commit)
+  window.addEventListener("keydown", e => {
     if (!_kfIsTarget(e.target)) { if (e.key === "Escape" && _kfBox) _kfHide(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp"){
       if (!_kfBox) _kfShow(e.target);
-      if (_kfBox){ e.preventDefault(); e.stopPropagation(); _kfMove(e.key === "ArrowDown" ? 1 : -1); }
+      if (_kfBox){ e.preventDefault(); e.stopImmediatePropagation(); _kfMove(e.key === "ArrowDown" ? 1 : -1); }
     } else if ((e.key === "Enter" || e.key === "Tab") && _kfBox && _kfSel >= 0){
-      e.preventDefault(); e.stopPropagation();
+      e.preventDefault(); e.stopImmediatePropagation();
       const item = _kfBox.querySelectorAll(".kf-item")[_kfSel];
       const raw = e.target.value.trim(), colon = raw.lastIndexOf(":");
       _kfPick(e.target, (colon >= 0 ? raw.slice(0, colon + 1) : "") + item.textContent);
