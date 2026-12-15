@@ -113,6 +113,7 @@ function completeTrace(pts, sSnap, endSnap, netId, opts){
   UI.refreshNets(); requestRender();
   // join any touching same-side trace; different-net crossings prompt A→B/B→A (async)
   if (!opts.skipAttach) mergeIntersectingTraces(trace);
+  if (typeof HCPcbWiring !== "undefined") HCPcbWiring.reportTrace(trace);
 }
 
 /* Change the drawing width MID-ROUTE without re-widthing the part already drawn.

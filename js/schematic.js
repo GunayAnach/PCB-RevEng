@@ -697,6 +697,7 @@ Sch.enter = () => {
   Sch.resize();
   Sch.invalidate();
   Sch.ensurePositions();
+  HCPcbWiring.refresh();
   if (!Sch._entered){ Sch._entered = true; Sch.fit(); }
   Sch.render();
 };
@@ -907,12 +908,13 @@ Sch.render = () => {
 
   const conn = schConnectivity(comps, geo);
   // Ratlines are schematic routing guides, not evidence that the PCB net is open.
-  if (Sch.mode === "wire" || $("#sch-routing-guides").checked) schDrawRatlines(ctx, comps, geo, conn);
+  if ($("#sch-routing-guides").checked) schDrawRatlines(ctx, comps, geo, conn);
   schDrawWires(ctx, conn);
   schDrawJunctions(ctx);
   for (const c of comps) schDrawSymbol(ctx, c, geo.get(c.id));
   schDrawPowerPins(ctx, comps, geo);
   schDrawNetLabels(ctx, comps, geo);
+  HCPcbWiring.draw(ctx, comps, geo);
   schDrawOffPage(ctx, comps, geo);
   schDrawWireDraft(ctx);
   if (typeof AlignObj !== "undefined") AlignObj.drawSch(ctx);
@@ -1172,7 +1174,13 @@ function schDrawNetLabels(ctx, comps, geo){
         if (!net || schIsPowerNet(net)) continue;
         const pg = g.pins[i]; if (!pg) continue;
         const p = schPinPos(c, i, geo); if (!p) continue;
-        schLabelText(ctx, net.name, schX2S(p.x), schY2S(p.y), schPinEffAngle(c, pg), s, false);
+        const copper=$("#sch-pcb-overlay").checked ? HCPcbWiring.result?.byPad.get(c.id+':'+i) : null;
+        const label=copper?.island ? `${net.name} [${copper.island}]` : net.name;
+        ctx.fillStyle=copper?.state==='linked'&&!copper.island?'#5cdda2':copper?'#e9b854':'rgba(111,146,184,0.62)';
+        // Clear the short copper-status stub drawn beyond the pin tip.
+        const angle=schPinEffAngle(c,pg), rad=angle*Math.PI/180;
+        const gap=copper?Math.max(3,Math.min(8,1.55*s)):0;
+        schLabelText(ctx,label,schX2S(p.x)-Math.cos(rad)*gap,schY2S(p.y)+Math.sin(rad)*gap,angle,s,false);
       }
     }
     // wired runs of a partially-wired net: ONE label per run at a wire corner/end (what the
@@ -3638,8 +3646,12 @@ Sch.wire = () => {
   $("#sch-routing-guides").addEventListener("change", Sch.requestRender);
   $("#sch-fit").addEventListener("click", () => Sch.fit());
   $("#sch-wire").addEventListener("click", () => {
+    HCPcbWiring.refresh();
+    $("#sch-pcb-overlay").checked = true;
     Sch.setMode(Sch.mode === "wire" ? "select" : "wire");
   });
+  $("#sch-pcb-check").addEventListener("click", () => HCPcbWiring.openReview());
+  $("#sch-pcb-overlay").addEventListener("change", Sch.requestRender);
   $("#sch-export").addEventListener("click", () => {
     UI.openExport({ format: "sch", arrange: "manual" });   // this button always opens on the schematic as arranged here
   });

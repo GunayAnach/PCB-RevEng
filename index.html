@@ -145,6 +145,7 @@
         <span id="status-pos"></span>
         <span id="status-zoom"></span>
         <span id="status-pad"></span>
+        <span id="pcb-wire-feedback" role="status" title="PCB copper check for the last completed trace"></span>
         <span id="status-hide" title="Hide layers to declutter — right-click a box to set a hotkey">
           <span class="sh-label">Hide:</span>
           <label id="tgl-hidecomponents" title="Hide components and pads in the Visual editor"><input type="checkbox" id="chk-hidecomponents">Components</label>
@@ -192,13 +193,25 @@
       <button id="sch-arrange-go" title="Re-place every symbol with the chosen auto-arrangement (undoable)">Apply</button>
       <button id="sch-fit" title="Zoom to fit all symbols">Fit</button>
       <label class="sch-chk" title="Show guides for schematic wires you can draw; these do not indicate disconnected PCB traces."><input type="checkbox" id="sch-routing-guides"> Routing guides</label>
-      <button id="sch-wire" title="Draw schematic wires  [W] — start on a pin, click corners (snapped to 90°), end on a pin of the same net. Green = net fully wired, red = dangling / incomplete. R flips H/V-first while drawing. Esc exits.">Wire</button>
+      <button id="sch-wire" title="Recheck PCB links and toggle manual schematic wiring (W). R flips H/V-first while drawing; Esc exits.">Wire</button>
       <label class="sch-chk" title="Show every connected pin's net name sticking out of the pin (faint). N pins a movable label to the hovered pin or wire instead (manual labels are exported)."><input type="checkbox" id="sch-autolabels" checked> Net labels</label>
       <button id="sch-export" title="Export the schematic (.kicad_sch) using this arrangement">Export…</button>
       <span class="panel-hint" style="margin-left:12px">Drag symbols (drag empty = box select) · R rotate · X/Y flip · W wires · N net label · Shift-click = show on board · F1–F3 switch tabs. Saved with the project (“Manual” in the export dialog).</span>
     </div>
     <div id="sch-canvas-wrap"><canvas id="sch-canvas"></canvas></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 8px">
+      <button type="button" id="sch-pcb-check" title="Recheck PCB copper and jump to pads that need review">Check PCB wiring</button>
+      <label title="Show connections derived from drawn tracks and vias, without editing the hand-drawn schematic"><input type="checkbox" id="sch-pcb-overlay" checked> PCB links</label>
+      <span class="panel-hint">Green: linked through PCB copper · Amber: unverified or split · Red: conflicting copper</span>
+    </div>
   </div>
+
+  <dialog id="sch-pcb-dialog">
+    <div class="dlg-title">PCB wiring review</div>
+    <p class="panel-hint">Click a pad to locate it on the PCB. This checks drawn traces and vias, not copper pours, internal part links or the real board.</p>
+    <div id="sch-pcb-issues" style="display:flex;flex-direction:column;align-items:start;gap:4px;max-height:50vh;overflow:auto"></div>
+    <form method="dialog" class="dlg-buttons"><button>Close</button></form>
+  </dialog>
 
   <!-- ======= BOM EDITOR (tab) ======= -->
   <div id="bom-pane" style="display:none">
@@ -993,7 +1006,7 @@
 <script src="js/layerstack.js?v=55-b1"></script>
 <script src="js/tools/core.js?v=138"></script>
 <script src="js/tools/select.js?v=133"></script>
-<script src="js/tools/trace.js?v=118"></script>
+<script src="js/tools/trace.js?v=119"></script>
 <script src="js/tools/via.js?v=116"></script>
 <script src="js/tools/checker.js?v=111"></script>
 <script src="js/tools/ops.js?v=129-hc1"></script>
@@ -1018,7 +1031,8 @@
 <script src="js/fpdialog.js?v=72"></script>
 
 <script src="js/quickadd.js?v=22"></script>
-<script src="js/schematic.js?v=77"></script>
+<script src="js/hc-pcb-wiring.js?v=1"></script>
+<script src="js/schematic.js?v=78"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
 <script src="js/projects.js?v=10"></script>
