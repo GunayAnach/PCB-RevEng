@@ -15,18 +15,20 @@ const HCPhoto = {
     const layers=this.layers();
     if(!layers.length){this.status('Load a Front or Back PCB photo first.');return;}
     if(kind==='trace'&&(!this.el('aligned').checked||!State.components.length)){this.status('Place parts and confirm their pads are aligned before AutoTrace.');return;}
-    this.clear();this.busy=true;this.el('place').disabled=this.el('trace').disabled=true;
+    if(kind==='via'&&(!State.layers.some(l=>l.side==='front'&&l.img)||!State.layers.some(l=>l.side==='back'&&l.img))){this.status('Detect Vias needs an aligned Front and Back photo.');return;}
+    this.clear();this.busy=true;this.el('place').disabled=this.el('trace').disabled=this.el('via').disabled=true;
     const key=this.fingerprint();
     try{
-      this.status(kind==='place'?'Scanning the active photo for part footprints…':'Scanning visible copper from corrected pads and existing vias…');
+      this.status(kind==='place'?'Scanning the active photo for part footprints…':kind==='via'?'Looking for holes that show on both the front and back photos…':'Scanning visible copper from corrected pads and existing vias…');
       const selected=UI.activeLayer?.(), l=layers.find(p=>p===selected)||layers[0];
-      const result=kind==='place'?await this.place(l):await this.trace(layers);
+      const result=kind==='place'?await this.place(l):kind==='via'?await this.vias():await this.trace(layers);
       if(key!==this.fingerprint()) throw Error('The board changed while scanning. Run the scan again.');
       this.draft={kind,key,rows:result.rows}; this.list();
+      if(kind==='via'){this.status(result.rows.length?`${result.rows.length} via candidates (${result.high} high confidence, pre-ticked)${result.learned?`, matched against your ${result.learned} placed vias`:''}. Check each against both photos, then Apply selected.`:'No new via candidates found. Existing vias were not changed.');return;}
       this.status(kind==='place'?(result.rows.length?`${result.rows.length} footprint suggestions. Review and apply, then reposition or resize pads before AutoTrace.`:'No new footprint suggestions. Existing parts were not moved.'):
         `${result.rows.length} candidate routes; ${result.open} unmatched pad/via points across scanned sides; ${result.review} broad/ambiguous regions skipped. Check each route against the photo before applying.`);
     }catch(e){this.status(e.message||String(e));}
-    finally{this.busy=false;this.el('place').disabled=this.el('trace').disabled=false;}
+    finally{this.busy=false;this.el('place').disabled=this.el('trace').disabled=this.el('via').disabled=false;}
   },
   async place(l){
     const {c,sx,sy}=this.makeImage(l,1650);
@@ -95,6 +97,45 @@ const HCPhoto = {
     }));
     return {rows:results.flatMap(r=>r.rows),open:results.reduce((n,r)=>n+r.open,0),review:results.reduce((n,r)=>n+r.review,0)};
   },
+  /* render a layer into a shared world-frame canvas (handles any alignment) */
+  renderLayer(l,x0,y0,w,h,s){
+    const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');
+    g.fillStyle='#000';g.fillRect(0,0,w,h);
+    const L=layerLinear(l);g.setTransform(s,0,0,s,-x0*s,-y0*s);g.translate(l.tx,l.ty);g.transform(L.a,L.b,L.c,L.d,0,0);
+    g.drawImage(l.img,-l.img.width/2,-l.img.height/2);return c;
+  },
+  async vias(){
+    const F=State.layers.find(l=>l.side==='front'&&l.img), B=State.layers.find(l=>l.side==='back'&&l.img);
+    // world bbox of the front photo
+    const L=layerLinear(F), hw=F.img.width/2, hh=F.img.height/2;
+    const cs=[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]].map(([u,v])=>({x:F.tx+L.a*u+L.c*v,y:F.ty+L.b*u+L.d*v}));
+    const x0=Math.min(...cs.map(p=>p.x)),y0=Math.min(...cs.map(p=>p.y)),x1=Math.max(...cs.map(p=>p.x)),y1=Math.max(...cs.map(p=>p.y));
+    const s=Math.min(1.5,3200/Math.max(x1-x0,y1-y0)), w=Math.round((x1-x0)*s), h=Math.round((y1-y0)*s);
+    const toC=p=>({x:(p.x-x0)*s,y:(p.y-y0)*s}), pxmm=State.pxPerMm*s;
+    const exclude=[], known=[];
+    for(const v of State.vias){const q=toC(v);known.push([q.x,q.y]);exclude.push({x:q.x,y:q.y,r:((v.r||State.viaR)*s)+0.35*pxmm});}
+    for(const c of State.components){
+      const fp=compFootprint(c);
+      fp.pins.forEach(fpin=>{const q=toC(pinWorldPos(c,fpin));exclude.push({x:q.x,y:q.y,r:Math.max(fpin.w,fpin.h||fpin.w)/2*pxmm*(c.scale||1)+0.15*pxmm});});
+      if(fp.body&&fp.body.w&&c.fpId!=='pad1'&&c.fpId!=='mount'){
+        const bw=fp.body.w/2,bh=fp.body.h/2;
+        exclude.push({poly:[[-bw,-bh],[bw,-bh],[bw,bh],[-bw,bh]].map(([u,v])=>{const q=toC(compMmToWorld(c,u,v));return [Math.round(q.x),Math.round(q.y)];})});
+      }
+    }
+    const blob=c=>new Promise(r=>c.toBlob(r,'image/png'));
+    const form=new FormData();
+    form.set('front',await blob(this.renderLayer(F,x0,y0,w,h,s)),'front.png');
+    form.set('back',await blob(this.renderLayer(B,x0,y0,w,h,s)),'back.png');
+    form.set('meta',JSON.stringify({pxPerMm:pxmm,exclude,known,tolMm:0.45}));
+    const r=await fetch('/api/auto-via',{method:'POST',body:form,signal:AbortSignal.timeout(120000)});
+    if(!r.ok)throw Error(`Detect Vias: HTTP ${r.status}. ${(await r.text()).slice(0,150)}`);
+    const out=await r.json();
+    const sizes=State.vias.map(v=>v.r||State.viaR).sort((a,b)=>a-b);
+    const viaR=sizes.length?sizes[sizes.length>>1]:State.viaR;
+    const rows=out.candidates.map((k,i)=>({x:k.x/s+x0,y:k.y/s+y0,via:true,r:viaR,conf:k.confidence,
+      name:`Via ${i+1} · ${k.confidence} (front ${k.front}, back ${k.back})`,pick:k.confidence==='high'}));
+    return {rows,high:rows.filter(r=>r.pick).length,learned:out.learned_from};
+  },
   list(){
     const box=this.el('results');box.replaceChildren();
     for(const r of this.draft?.rows||[]){
@@ -103,7 +144,7 @@ const HCPhoto = {
       input.onchange=()=>{r.pick=input.checked;this.el('apply').disabled=!this.draft.rows.some(x=>x.pick);requestRender();};
       label.append(input,document.createTextNode(' '+r.name));box.append(label);
     }
-    this.el('decisions').hidden=!this.draft?.rows.length;this.el('all').hidden=this.draft?.kind!=='place';this.el('apply').disabled=!this.draft?.rows.some(r=>r.pick);requestRender();
+    this.el('decisions').hidden=!this.draft?.rows.length;this.el('all').hidden=this.draft?.kind==='trace';this.el('apply').disabled=!this.draft?.rows.some(r=>r.pick);requestRender();
   },
   clear(){this.draft=null;this.list();},
   apply(){
@@ -111,10 +152,13 @@ const HCPhoto = {
     if(!this.canEdit() || (d.kind==='trace'&&mpDenied('editNets','apply trace connections'))){this.status('These edits are not allowed in the current mode.');return;}
     if(d.key!==this.fingerprint()){this.clear();this.status('Board changed since the scan. Rescan before applying.');return;}
     let n=0;
-    const record=()=>{if(n===0)pushUndo(d.kind==='place'?'AutoPlace Parts':'AutoTrace');n++;};
+    const record=()=>{if(n===0)pushUndo(d.kind==='place'?'AutoPlace Parts':d.kind==='via'?'Detect Vias':'AutoTrace');n++;};
     const bySide=d.kind==='trace'?{front:this.anchors('front'),back:this.anchors('back')}:null;
     for(const r of d.rows.filter(r=>r.pick)){
-      if(d.kind==='place'){
+      if(d.kind==='via'){
+        if(State.vias.some(v=>Math.hypot(v.x-r.x,v.y-r.y)<(v.r||State.viaR)+r.r))continue;
+        record();State.vias.push({id:nextId(),x:r.x,y:r.y,r:r.r,hole:State.viaHole,kind:'via',netId:null});
+      }else if(d.kind==='place'){
         const fp=generateFootprint(r.fpId,r.params);if(!fp?.pins.length)continue;
         record();const ref=nextRef(refPrefixFor(r.fpId,''));registerRef(ref);
         State.components.push({id:nextId(),ref,fpId:r.fpId,fpParams:fp.params,kicad:fp.kicad||'',x:r.x,y:r.y,rot:r.rot,side:r.side,scale:1,value:'?',part:`Photo suggestion: ${r.label}. Verify footprint, pin 1 and value.`,pins:fp.pins.map(p=>({num:p.num,name:p.name||'',netId:null}))});
@@ -127,6 +171,7 @@ const HCPhoto = {
       }
     }
     this.clear();if(n){markDirty();UI.refreshNets();UI.refreshInspector();requestRender();}
+    if(d.kind==='via'){this.status(`${n} via(s) added with no net. They are now anchors for AutoTrace. Ctrl+Z undoes.`);return;}
     if(d.kind==='place'&&n){this.el('aligned').checked=false;this.status(`AutoPlace complete: ${n} parts added. Reposition or rotate them and align their pads, then check Pads aligned and click AutoTrace.`);}
     else this.status(`${n} route(s) applied. Unselected or conflicting connections were left open. Check the schematic (F2).`);
   },
@@ -135,18 +180,18 @@ const HCPhoto = {
     const layer=View.split?State.layers.find(l=>l.id===View._paneLayerId):UI.activeLayer?.();
     ctx.save();ctx.translate(View.panX+(View._paneDX||0),View.panY);ctx.scale(View.zoom*(View.flip?-1:1),View.zoom);
     for(const r of this.draft.rows){
-      if(layer&&layer.side!==r.side) continue;
-      ctx.strokeStyle=r.pick?'#50f0ab':'#ffc863';ctx.lineWidth=(r.pick?3:1.5)/View.zoom;ctx.beginPath();
+      if(layer&&r.side&&layer.side!==r.side) continue;
+      ctx.strokeStyle=r.pick?'#50f0ab':r.conf==='low'?'#ff6b6b':'#ffc863';ctx.lineWidth=(r.pick?3:1.5)/View.zoom;ctx.beginPath();
       if(r.points){for(const [i,p] of r.points.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);}
-      else{ctx.arc(r.x,r.y,7/View.zoom,0,Math.PI*2);}
+      else{ctx.arc(r.x,r.y,r.via?Math.max(r.r*1.6,6/View.zoom):7/View.zoom,0,Math.PI*2);}
       ctx.stroke();
     }
     ctx.restore();
   },
   install(){
-    this.el('place').onclick=()=>this.run('place');this.el('trace').onclick=()=>this.run('trace');
+    this.el('place').onclick=()=>this.run('place');this.el('trace').onclick=()=>this.run('trace');this.el('via').onclick=()=>this.run('via');
     this.el('apply').onclick=()=>this.apply();this.el('discard').onclick=()=>{this.clear();this.status('Preview discarded. Nothing applied.');};
-    this.el('all').onclick=()=>{if(this.draft?.kind!=='place')return;this.draft.rows.forEach(r=>r.pick=true);this.list();this.el('apply').disabled=false;};
+    this.el('all').onclick=()=>{if(!this.draft||this.draft.kind==='trace')return;this.draft.rows.forEach(r=>r.pick=true);this.list();this.el('apply').disabled=false;};
     const draw=window.drawWorld;window.drawWorld=function(ctx){const result=draw.call(this,ctx);HCPhoto.draw(ctx);return result;};
   }
 };

@@ -98,6 +98,7 @@
       <section aria-label="Photo automation" style="padding:8px 0;border-bottom:1px solid #39424d">
         <div class="panel-title">Photo automation</div>
         <button type="button" id="hc-photo-place">AutoPlace Parts</button>
+        <button type="button" id="hc-photo-via" title="Find vias: holes that show at the same spot on the aligned front and back photos. Learns from vias you have already placed.">Detect Vias</button>
         <button type="button" id="hc-photo-trace">AutoTrace</button>
         <p><label><input type="checkbox" id="hc-photo-aligned"> Pads aligned to photos</label></p>
         <details><summary>Trace contrast settings</summary>
@@ -107,7 +108,7 @@
         <p id="hc-photo-status" class="panel-hint" role="status" aria-live="polite">Place parts, correct their pads, then preview routes.</p>
         <div id="hc-photo-results" style="max-height:12em;overflow:auto"></div>
         <div id="hc-photo-decisions" hidden>
-          <button id="hc-photo-all" type="button">Select all parts</button>
+          <button id="hc-photo-all" type="button">Select all</button>
           <button id="hc-photo-apply" type="button" disabled>Apply selected</button>
           <button id="hc-photo-discard" type="button">Discard</button>
         </div>
@@ -1010,7 +1011,7 @@
 <script src="js/hc-mod.js?v=1"></script>
 <script src="js/hc-live.js?v=9"></script>
 <script src="js/hc-padshape.js?v=1"></script>
-<script src="js/hc-photo-automation.js?v=1"></script>
+<script src="js/hc-photo-automation.js?v=2"></script>
 
 </body>
 </html>
