@@ -24,12 +24,20 @@ import threading
 import urllib.parse
 from pathlib import Path
 
+# Container (kicad/kicad image): kicad-cli + python3 with pcbnew on PATH, libraries in /usr/share/kicad.
+# macOS host: KiCad.app bundle. Every path can be overridden with an env var.
 KICAD = Path(os.environ.get("KICAD_APP", "/Users/user/Applications/KiCad/KiCad.app/Contents"))
-CLI = KICAD / "MacOS" / "kicad-cli"
-KPY = next(iter(sorted((KICAD / "Frameworks/Python.framework/Versions").glob("3*/bin/python3"))), None)
-FP_DIR = KICAD / "SharedSupport/footprints"
-M3D_DIR = KICAD / "SharedSupport/3dmodels"
-CACHE = Path(os.environ.get("FP_CACHE", Path.home() / "Library/Caches/pcbreveng-fp"))
+if (KICAD / "MacOS" / "kicad-cli").is_file():
+    _cli = KICAD / "MacOS" / "kicad-cli"
+    _py = next(iter(sorted((KICAD / "Frameworks/Python.framework/Versions").glob("3*/bin/python3"))), None)
+    _share = KICAD / "SharedSupport"
+else:
+    _cli, _py, _share = Path(shutil.which("kicad-cli") or "/usr/bin/kicad-cli"), Path(sys.executable), Path("/usr/share/kicad")
+CLI = Path(os.environ.get("KICAD_CLI", _cli))
+KPY = Path(os.environ.get("KICAD_PY", _py)) if _py else None
+FP_DIR = Path(os.environ.get("KICAD_FOOTPRINT_DIR", _share / "footprints"))
+M3D_DIR = Path(os.environ.get("KICAD_3DMODEL_DIR", _share / "3dmodels"))
+CACHE = Path(os.environ.get("FP_CACHE", Path.home() / ".cache/pcbreveng-fp"))
 PORT = int(os.environ.get("FP_PORT", "8791"))
 CACHE.mkdir(parents=True, exist_ok=True)
 

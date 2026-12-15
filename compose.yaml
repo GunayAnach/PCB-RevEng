@@ -14,16 +14,27 @@ services:
       # OpenAI-compatible upstream. Default: Hermes API server on the Studio host.
       AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:8642/v1}
       AI_API_KEY: ${AI_API_KEY:-}
+      FP_PREVIEW_URL: http://fp-preview:8791
     volumes:
-      # Live-mount code for development (no rebuild needed for edits)
-      - .:/app/web:ro
-      - ./server/app:/app/app:ro
+      # code is baked into the image: ./run.sh rebuilds after edits
       # Photos to work from (read-only)
       - ${PROJECTS_DIR:-/Volumes/AI-Models/OneDrive/Business Projects}:/projects:ro
       # TLS cert lives in a Docker volume, not in OneDrive
       - certs:/certs
       # chat history of live rooms
       - data:/data
+  # KiCad footprint previews (2D + 3D) for the KiCad fp search — starts with the app
+  fp-preview:
+    build:
+      context: .
+      dockerfile: tools/fp-preview.Dockerfile
+    image: pcb-reveng-fp:dev
+    container_name: pcb-reveng-fp
+    platform: linux/amd64
+    restart: unless-stopped
+    volumes:
+      - fpcache:/cache
 volumes:
+  fpcache:
   certs:
   data:

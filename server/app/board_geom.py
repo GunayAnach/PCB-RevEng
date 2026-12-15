@@ -93,6 +93,10 @@ async def pour_fill(image: UploadFile = File(...), meta: str = Form(...)):
             flags = 4 | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE | (255 << 8)
             cv2.floodFill(sm, ff, (sx, sy), (0, 0, 0), (tol,) * 3, (tol,) * 3, flags)
             reg = ff[1:-1, 1:-1]
+            if m.get("clip"):   # keep the pour inside the board outline
+                clip = np.zeros((h, w), np.uint8)
+                cv2.fillPoly(clip, [np.array(m["clip"], np.int32)], 255)
+                reg = cv2.bitwise_and(reg, clip)
             # cut thin necks (traces leaving the pour) so only the area itself remains
             k = max(3, int(neck * pxmm) | 1)
             reg = cv2.morphologyEx(reg, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))

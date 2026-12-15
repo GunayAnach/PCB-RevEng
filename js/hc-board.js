@@ -242,8 +242,11 @@ const HCBoard = {
       HCBoard.status("Filling copper area from the " + side + " photo…");
       const shot = HCBoard.worldShot(side, 2400);
       const tol = +(document.getElementById("hcb-pour-tol") || {}).value || 14;
+      const outl = HCBoard.outlinePoly();
+      if (outl && !HCBoard.inside(outl, w.x, w.y)) throw new Error("that point is outside the board border");
+      const clip = outl ? outl.map(p => [Math.round((p.x - shot.x0) * shot.s), Math.round((p.y - shot.y0) * shot.s)]) : null;
       const out = await HCBoard.post("/api/pour-fill", shot, { pxPerMm: State.pxPerMm * shot.s,
-        seed: [Math.round((w.x - shot.x0) * shot.s), Math.round((w.y - shot.y0) * shot.s)], tol });
+        seed: [Math.round((w.x - shot.x0) * shot.s), Math.round((w.y - shot.y0) * shot.s)], tol, clip });
       pushUndo("pour from photo");
       HCBoard.ensure();
       const pr = { id: nextId(), side, netId: HCBoard.pourNet(), pts: HCBoard.toWorldPts(shot, out.pts) };
