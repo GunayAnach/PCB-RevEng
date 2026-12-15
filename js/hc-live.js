@@ -244,6 +244,12 @@ const HCLive = {
     o.space = "world";
   },
   sleep(ms){ return new Promise(r => setTimeout(r, ms)); },
+  /* schematic symbol: "auto" | "box" | "conn" | a kind from SYM_LABELS (resistor, led, npn…) */
+  setSym(c, v){
+    if (v !== "auto" && v !== "box" && v !== "conn" && !(typeof SYM_LABELS !== "undefined" && SYM_LABELS[v])) throw new Error("unknown symbol '" + v + "'");
+    c.symOverride = v === "auto" ? null : v;
+    if (v !== "box" && v !== "conn" && v !== "auto" && typeof applySymPinNames === "function") applySymPinNames(c, v);
+  },
   touch(key, x, y){ HCLive._touched.push({ key, x, y }); },
   netName(id){ const n = getNet(id); return n ? n.name : null; },
 
@@ -287,6 +293,7 @@ const HCLive = {
       if (o.pinNames) for (const p of comp.pins) if (o.pinNames[p.num]) p.name = String(o.pinNames[p.num]);
       if (o.mod || (typeof HCMod !== "undefined" && HCMod.on)) comp.mod = true;
       State.components.push(comp);
+      if (o.sym !== undefined) HCLive.setSym(comp, o.sym);
       if (o.autoConnect !== false && typeof autoConnectPins === "function") autoConnectPins(comp);
       HCLive.touch("c" + comp.id, x, y);
       return { ref, pins: comp.pins.map(p => p.num) };
@@ -298,6 +305,7 @@ const HCLive = {
       if (o.mod !== undefined){ if (o.mod) c.mod = true; else delete c.mod; }
       if (o.pinNames) for (const p of c.pins) if (o.pinNames[p.num] !== undefined) p.name = String(o.pinNames[p.num]);
       if (o.bom) c.bom = Object.assign(c.bom || {}, o.bom);
+      if (o.sym !== undefined) HCLive.setSym(c, o.sym);
       if (o.fpParams && typeof o.fpParams === "object"){
         if (compEditLocked(c)) throw new Error(c.ref + " is edit-locked");
         const p = { ...c.fpParams, ...o.fpParams };
