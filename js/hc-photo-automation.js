@@ -1,34 +1,51 @@
 /* Reviewable photo automation: AutoPlace → correct footprints/pads → AutoTrace. */
 "use strict";
 const HCPhoto = {
-  draft:null, busy:false,
+  draft:null, busy:false, activeKind:null,
   el(id){return document.getElementById('hc-photo-'+id);},
-  status(text){this.el('status').textContent=text;},
+  status(text){this.el(this.activeKind==='trace'?'trace-status':'status').textContent=text;},
   layers(){return ['front','back'].map(side=>{const a=UI.activeLayer?.(); return a?.side===side&&a.img?a:State.layers.find(l=>l.side===side&&l.img);}).filter(Boolean);},
-  fingerprint(){return JSON.stringify([activeBoard().id,State.pxPerMm,this.layers().map(l=>[l.id,l.imgId,l.tx,l.ty,l.warp,l.scale,l.rot,l.mirror]),State.components.map(c=>[c.id,c.fpId,c.fpParams,c.x,c.y,c.rot,c.side,c.scale,c.mod,c.pins.map(p=>[p.netId,p.nc])]),State.vias,State.traces]);},
+  fingerprint(ids=this.layers().map(l=>l.id)){
+    const layers=ids.map(id=>State.layers.find(l=>l.id===id));
+    return JSON.stringify([activeBoard().id,State.pxPerMm,layers.map(l=>l&&[l.id,l.side,l.imageRev,l.img?.width,l.img?.height,l.url,l.tx,l.ty,l.warp,l.scale,l.rot,l.mirror]),State.components.map(c=>[c.id,c.fpId,c.fpParams,c.x,c.y,c.rot,c.side,c.scale,c.mod,c.pins.map(p=>[p.netId,p.nc])]),State.vias,State.traces]);
+  },
   world(l,x,y){const L=layerLinear(l);x-=l.img.width/2;y-=l.img.height/2;return {x:l.tx+L.a*x+L.c*y,y:l.ty+L.b*x+L.d*y};},
   makeImage(l,max){const c=document.createElement('canvas'), s=Math.min(1,max/Math.max(l.img.width,l.img.height)); c.width=Math.round(l.img.width*s);c.height=Math.round(l.img.height*s);c.getContext('2d').drawImage(l.img,0,0,c.width,c.height);return {c,sx:c.width/l.img.width,sy:c.height/l.img.height};},
   canEdit(){return !mpDenied('editObjects','add photo suggestions') && !HCMod.on;},
   async run(kind){
     if(this.busy)return;
+    this.activeKind=kind;
     if(!this.canEdit()){this.status('Leave Mod mode and check Live edit permissions first.');return;}
     const layers=this.layers();
     if(!layers.length){this.status('Load a Front or Back PCB photo first.');return;}
-    if(kind==='trace'&&(!this.el('aligned').checked||!State.components.length)){this.status('Place parts and confirm their pads are aligned before AutoTrace.');return;}
+    if(kind==='trace'&&!State.components.length){this.status('AutoTrace did not start: place components so their pads can guide the scan.');return;}
+    if(kind==='trace'&&!this.el('aligned').checked){this.status('AutoTrace did not start: check “Pads aligned to photos” after verifying alignment.');return;}
     if(kind==='via'&&(!State.layers.some(l=>l.side==='front'&&l.img)||!State.layers.some(l=>l.side==='back'&&l.img))){this.status('Detect Vias needs an aligned Front and Back photo.');return;}
+    const review=this.el(kind==='trace'?'trace-review':'review-home');
+    if(review)review.append(this.el('review'));
     this.clear();this.busy=true;this.el('place').disabled=this.el('trace').disabled=this.el('via').disabled=true;
-    const key=this.fingerprint();
+    const traceButton=this.el('trace');
+    if(kind==='trace'){
+      traceButton.textContent='AutoTrace: scanning…';
+      this.el('trace-progress').hidden=false;
+    }
     try{
-      this.status(kind==='place'?'Scanning the active photo for part footprints…':kind==='via'?'Looking for holes that show on both the front and back photos…':'Scanning visible copper from corrected pads and existing vias…');
+      const ids=layers.map(l=>l.id), key=this.fingerprint(ids);
+      this.status(kind==='place'?'Scanning the active photo for part footprints…':kind==='via'?'Looking for holes that show on both the front and back photos…':
+        `Scanning ${layers.map(l=>l.side==='front'?'Front':'Back').join(' and ')} for copper between pads and vias…`);
       const selected=UI.activeLayer?.(), l=layers.find(p=>p===selected)||layers[0];
       const result=kind==='place'?await this.place(l):kind==='via'?await this.vias():await this.trace(layers);
-      if(key!==this.fingerprint()) throw Error('The board changed while scanning. Run the scan again.');
-      this.draft={kind,key,rows:result.rows}; this.list();
+      if(key!==this.fingerprint(ids)) throw Error('The board changed while scanning. Run the scan again.');
+      this.draft={kind,key,ids,rows:result.rows}; this.list();
       if(kind==='via'){this.status(result.rows.length?`${result.rows.length} via candidates (${result.high} high confidence, pre-ticked)${result.learned?`, matched against your ${result.learned} placed vias`:''}. Check each against both photos, then Apply selected.`:'No new via candidates found. Existing vias were not changed.');return;}
       this.status(kind==='place'?(result.rows.length?`${result.rows.length} footprint suggestions. Review and apply, then reposition or resize pads before AutoTrace.`:'No new footprint suggestions. Existing parts were not moved.'):
-        `${result.rows.length} candidate routes; ${result.open} unmatched pad/via points across scanned sides; ${result.review} broad/ambiguous regions skipped. Check each route against the photo before applying.`);
-    }catch(e){this.status(e.message||String(e));}
-    finally{this.busy=false;this.el('place').disabled=this.el('trace').disabled=this.el('via').disabled=false;}
+        result.rows.length ? `Finished: ${result.rows.length} candidate routes; ${result.open} unmatched points; ${result.review} ambiguous regions skipped. Tick routes to preview, then click Apply selected.` :
+          `Finished: no new routes found (${result.open} unmatched points; ${result.review} ambiguous regions skipped). Nothing was added. Check photo alignment and trace contrast.`);
+    }catch(e){this.status(`${kind==='trace'?'AutoTrace stopped: ':''}${e.name==='TimeoutError'?'The scan timed out. Try again.':e.message||String(e)}`);}
+    finally{
+      this.busy=false;this.el('place').disabled=traceButton.disabled=this.el('via').disabled=false;
+      traceButton.textContent='AutoTrace';this.el('trace-progress').hidden=true;
+    }
   },
   async place(l){
     const {c,sx,sy}=this.makeImage(l,1650);
@@ -91,7 +108,7 @@ const HCPhoto = {
         if(pa.node.netId&&pb.node.netId)continue; // do not duplicate or merge existing nets
         const points=t.points.map(([x,y])=>this.world(l,x/sx,y/sy));
         points[0]={x:pa.x,y:pa.y};points[points.length-1]={x:pb.x,y:pb.y};
-        rows.push({a:t.a,b:t.b,side:l.side,name:`${l.side}: ${pa.label} ↔ ${pb.label}`,points,pick:false});
+        rows.push({a:t.a,b:t.b,side:l.side,layerId:l.id,name:`${l.side}: ${pa.label} ↔ ${pb.label}`,points,pick:false});
       }
       return {rows,open:out.unmatched.length,review:out.review.length};
     }));
@@ -137,21 +154,63 @@ const HCPhoto = {
       name:`Via ${i+1} · ${k.confidence} (front ${k.front}, back ${k.back})`,pick:k.confidence==='high'}));
     return {rows,high:rows.filter(r=>r.pick).length,learned:out.learned_from};
   },
+  revealRoute(r){
+    const l=State.layers.find(l=>l.id===r.layerId)||State.layers.find(l=>l.side===r.side);
+    let width=View.width;
+    if(View.split){
+      const pane=paneSideOf('left')===r.side?'left':paneSideOf('right')===r.side?'right':r.side==='back'?'right':'left';
+      if(l)View.paneLayer[pane]=l.id;
+      View.paneSide[pane]=r.side; View.cursorPane=pane;
+      UI.refreshSplitControls();
+      width/=2;
+    }else{
+      if(l && (l!==UI.activeLayer() || !l.visible)){
+        for(const photo of State.layers)photo.visible=photo===l;
+        UI.activeLayerId=l.id;
+        UI.refreshLayerList();
+      }
+      UI.setDrawSide(r.side);
+    }
+    const xs=r.points.map(p=>p.x),ys=r.points.map(p=>p.y);
+    const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
+    const sx=x*View.zoom*(View.flip?-1:1)+View.panX,sy=y*View.zoom+View.panY;
+    if(sx<20||sx>width-20||sy<20||sy>View.height-50){
+      View.panX+=width/2-sx; View.panY+=View.height/2-sy;
+    }
+
+  },
+  updateReview(){
+    const count=this.draft?.rows.filter(r=>r.pick).length||0;
+    const apply=this.el('apply');
+    apply.disabled=!count;
+    apply.textContent=this.draft?.kind==='trace'&&count?`Apply selected (${count})`:'Apply selected';
+    return count;
+  },
   list(){
     const box=this.el('results');box.replaceChildren();
     for(const r of this.draft?.rows||[]){
       const label=document.createElement('label'), input=document.createElement('input');
       input.type='checkbox';input.checked=r.pick;
-      input.onchange=()=>{r.pick=input.checked;this.el('apply').disabled=!this.draft.rows.some(x=>x.pick);requestRender();};
+      input.onchange=()=>{
+        r.pick=input.checked;
+        const count=this.updateReview();
+        if(this.draft?.kind==='trace'){
+          this.activeKind='trace';
+          if(r.pick)this.revealRoute(r);
+          this.status(count?`${count} selected for preview (green on their board side). Click Apply selected to add them to the board.`:'No routes selected. Tick a route to preview it.');
+        }
+        requestRender();
+      };
       label.append(input,document.createTextNode(' '+r.name));box.append(label);
     }
-    this.el('decisions').hidden=!this.draft?.rows.length;this.el('all').hidden=this.draft?.kind==='trace';this.el('apply').disabled=!this.draft?.rows.some(r=>r.pick);requestRender();
+    this.el('decisions').hidden=!this.draft?.rows.length;this.el('all').hidden=this.draft?.kind==='trace';this.updateReview();requestRender();
   },
   clear(){this.draft=null;this.list();},
   apply(){
     const d=this.draft;if(!d||!d.rows.some(r=>r.pick))return;
+    this.activeKind=d.kind;
     if(!this.canEdit() || (d.kind==='trace'&&mpDenied('editNets','apply trace connections'))){this.status('These edits are not allowed in the current mode.');return;}
-    if(d.key!==this.fingerprint()){this.clear();this.status('Board changed since the scan. Rescan before applying.');return;}
+    if(d.key!==this.fingerprint(d.ids)){this.clear();this.status('Board changed since the scan. Rescan before applying.');return;}
     let n=0;
     const record=()=>{if(n===0)pushUndo(d.kind==='place'?'AutoPlace Parts':d.kind==='via'?'Detect Vias':'AutoTrace');n++;};
     const bySide=d.kind==='trace'?{front:this.anchors('front'),back:this.anchors('back')}:null;
@@ -174,24 +233,30 @@ const HCPhoto = {
     this.clear();if(n){markDirty();UI.refreshNets();UI.refreshInspector();requestRender();}
     if(d.kind==='via'){this.status(`${n} via(s) added with no net. They are now anchors for AutoTrace. Ctrl+Z undoes.`);return;}
     if(d.kind==='place'&&n){this.el('aligned').checked=false;this.status(`AutoPlace complete: ${n} parts added. Reposition or rotate them and align their pads, then check Pads aligned and click AutoTrace.`);}
-    else this.status(`${n} route(s) applied. Unselected or conflicting connections were left open. Check the schematic (F2).`);
+    else this.status(`${n} route(s) applied. ${View.hideTraces?'Uncheck Hide → Traces to see them.':'Unselected or conflicting connections were left open. Check the schematic (F2).'}`);
   },
   draw(ctx){
     if(!this.draft)return;
     const layer=View.split?State.layers.find(l=>l.id===View._paneLayerId):UI.activeLayer?.();
+    const trace=this.draft.kind==='trace';
+    const side=effDrawSide();
     ctx.save();ctx.translate(View.panX+(View._paneDX||0),View.panY);ctx.scale(View.zoom*(View.flip?-1:1),View.zoom);
-    for(const r of this.draft.rows){
-      if(layer&&r.side&&layer.side!==r.side) continue;
-      ctx.strokeStyle=r.pick?'#50f0ab':r.conf==='low'?'#ff6b6b':'#ffc863';ctx.lineWidth=(r.pick?3:1.5)/View.zoom;ctx.beginPath();
+    const rows=trace?[...this.draft.rows.filter(r=>!r.pick),...this.draft.rows.filter(r=>r.pick)]:this.draft.rows;
+    for(const r of rows){
+      if(r.side && (trace ? side!==r.side : layer && layer.side!==r.side)) continue;
+      ctx.strokeStyle=r.pick?'#50f0ab':r.conf==='low'?'#ff6b6b':'#ffc863';ctx.lineWidth=(r.pick?4:1.5)/View.zoom;ctx.beginPath();
       if(r.points){for(const [i,p] of r.points.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);}
       else{ctx.arc(r.x,r.y,r.via?Math.max(r.r*1.6,6/View.zoom):7/View.zoom,0,Math.PI*2);}
+      if(trace && r.pick){
+        ctx.save();ctx.strokeStyle='#101820';ctx.lineWidth=8/View.zoom;ctx.lineJoin=ctx.lineCap='round';ctx.stroke();ctx.restore();
+      }
       ctx.stroke();
     }
     ctx.restore();
   },
   install(){
     this.el('place').onclick=()=>this.run('place');this.el('trace').onclick=()=>this.run('trace');this.el('via').onclick=()=>this.run('via');
-    this.el('apply').onclick=()=>this.apply();this.el('discard').onclick=()=>{this.clear();this.status('Preview discarded. Nothing applied.');};
+    this.el('apply').onclick=()=>this.apply();this.el('discard').onclick=()=>{if(this.draft)this.activeKind=this.draft.kind;this.clear();this.status('Preview discarded. Nothing applied.');};
     this.el('all').onclick=()=>{if(!this.draft||this.draft.kind==='trace')return;this.draft.rows.forEach(r=>r.pick=true);this.list();this.el('apply').disabled=false;};
     const draw=window.drawWorld;window.drawWorld=function(ctx){const result=draw.call(this,ctx);HCPhoto.draw(ctx);return result;};
   }

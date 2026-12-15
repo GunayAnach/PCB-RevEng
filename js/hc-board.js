@@ -433,7 +433,8 @@ const HCBoard = {
     const s4 = step(4, "AutoTrace tracks");
     const aligned = $("hc-photo-aligned").closest("p");
     const det = $("hc-photo-polarity").closest("details");
-    s4.append($("hc-photo-trace"), aligned, det);
+    const traceReview = document.createElement("div"); traceReview.id = "hc-photo-trace-review";
+    s4.append($("hc-photo-trace"), $("hc-photo-trace-progress"), $("hc-photo-trace-status"), aligned, det, traceReview);
     const pt = document.createElement("div");
     pt.innerHTML = `<div style="font-weight:600;margin-top:4px">Copper pours (ground / antenna)</div>
       <div class="row"><label class="muted">Side <select id="hcb-pour-side"><option value="front">Front</option><option value="back">Back</option></select></label>
@@ -449,7 +450,7 @@ const HCBoard = {
     title.after(wrap);
     wrap.after(st);
     $("hc-photo-status").style.display = "none";
-    // shared status: AutoPlace/Vias/Trace keep writing to hc-photo-status → mirror it
+    // Shared status for parts and vias; Trace reports next to its own button.
     new MutationObserver(() => { st.textContent = $("hc-photo-status").textContent; }).observe($("hc-photo-status"), { childList: true, characterData: true, subtree: true });
 
     // exclusive accordion (native `name` where supported, JS fallback) + edit mode per step

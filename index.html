@@ -98,18 +98,22 @@
         <button type="button" id="hc-photo-place">AutoPlace Parts</button>
         <button type="button" id="hc-photo-via" title="Find vias: holes that show at the same spot on the aligned front and back photos. Learns from vias you have already placed.">Detect Vias</button>
         <button type="button" id="hc-photo-trace">AutoTrace</button>
+        <progress id="hc-photo-trace-progress" aria-label="AutoTrace is scanning the photos" hidden></progress>
+        <p id="hc-photo-trace-status" class="panel-hint" role="status" aria-live="polite">Check that the pads sit on the photo before running AutoTrace.</p>
         <p><label><input type="checkbox" id="hc-photo-aligned"> Pads aligned to photos</label></p>
         <details><summary>Trace contrast settings</summary>
           <label>Copper <select id="hc-photo-polarity"><option value="bright">Lighter than mask</option><option value="dark">Darker than mask</option></select></label>
           <label>Contrast threshold <input id="hc-photo-sensitivity" type="number" value="12" min="4" max="40" style="width:4em"></label>
         </details>
         <p id="hc-photo-status" class="panel-hint" role="status" aria-live="polite">Place parts, correct their pads, then preview routes.</p>
-        <div id="hc-photo-results" style="max-height:12em;overflow:auto"></div>
-        <div id="hc-photo-decisions" hidden>
-          <button id="hc-photo-all" type="button">Select all</button>
-          <button id="hc-photo-apply" type="button" disabled>Apply selected</button>
-          <button id="hc-photo-discard" type="button">Discard</button>
-        </div>
+        <div id="hc-photo-review-home"><div id="hc-photo-review">
+          <div id="hc-photo-results" style="max-height:12em;overflow:auto"></div>
+          <div id="hc-photo-decisions" hidden>
+            <button id="hc-photo-all" type="button">Select all</button>
+            <button id="hc-photo-apply" type="button" disabled>Apply selected</button>
+            <button id="hc-photo-discard" type="button">Discard</button>
+          </div>
+        </div></div>
       </section>
       <style>#hc-photo-results label{display:block;padding:2px 0;}#hc-photo-decisions{margin-top:6px;}</style>
       <div class="panel-hint">Drop PCB photos onto the canvas.<br>Keys 1…0 switch the view to that layer. In split view they set the LEFT view, Shift+1…0 the RIGHT.</div>
@@ -807,6 +811,9 @@
     <div class="panel-hint" style="margin-bottom:8px">Click a binding, then press the new key (bare Shift/Ctrl/Alt taps and combos work too). Esc cancels. Right-click a binding to clear it.
       Fixed keys that can't be rebound: Ctrl-shortcuts, Esc, Enter, Space, Tab and the digits 1–0.
       Tip: right-click any toolbar button to set or clear its hotkey directly.</div>
+    <div class="panel-hint" style="margin-bottom:8px"><strong>Visual editor: trackpad and mouse</strong><br>
+      Two-finger click and hold, then drag (or right-button drag) to pan. Middle-button drag and Space + drag also pan.<br>
+      A stationary right-click opens a part’s menu. Use Shift + right-click for the menu on empty canvas.</div>
     <div id="keys-list"></div>
     <div class="dlg-buttons">
       <button id="keys-reset">Reset to defaults</button>
@@ -1015,9 +1022,9 @@
 <script src="js/hc-mod.js?v=1"></script>
 <script src="js/hc-live.js?v=11"></script>
 <script src="js/hc-padshape.js?v=1"></script>
-<script src="js/hc-photo-automation.js?v=2-b1"></script>
+<script src="js/hc-photo-automation.js?v=2-b2"></script>
 <script src="js/hc-populated.js?v=2"></script>
-<script src="js/hc-board.js?v=4"></script>
+<script src="js/hc-board.js?v=5"></script>
 <script src="js/hc-transform.js?v=2"></script>
 <script src="js/hc-local-project.js?v=1"></script>
 
