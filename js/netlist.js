@@ -1129,7 +1129,7 @@ function exportKiCadSch(mode){
       refX = X - dx; refY = Y; valX = X + dx; valY = Y;
     }
     const sym = "REV_" + c.ref + "_" + c.id;
-    L.push('  (symbol (lib_id "reveng:' + sym + '") (at ' + F(X) + ' ' + F(Y) + ' ' + outRot + ')' + mirror + ' (unit 1) (in_bom yes) (on_board yes)');
+    L.push('  (symbol (lib_id "reveng:' + sym + '") (at ' + F(X) + ' ' + F(Y) + ' ' + outRot + ')' + mirror + ' (unit 1) (in_bom yes) (on_board yes)' + (c.dnp ? ' (dnp yes)' : ''));
     L.push('    (uuid ' + _uuid() + ')');
     L.push('    (property "Reference" "' + _schEsc(c.ref) + '" (at ' + F(refX) + ' ' + F(refY) + ' 0) (effects (font (size 1.27 1.27))))');
     L.push('    (property "Value" "' + _schEsc(c.value || c.part || "~") + '" (at ' + F(valX) + ' ' + F(valY) + ' 0) (effects (font (size 1.27 1.27))))');

@@ -91,6 +91,9 @@ const HCLive = {
         HCLive.status((MP.isHost ? "Host" : "Guest") + " in room “" + m.room + "”" +
                       (m.members ? " — " + m.members.length + " connected" : ""));
         HCLive.refreshBtn(); mpRefreshUI();
+      } else if (m.t === "_members"){
+        HCLive.members = (m.names || []).map(mpCleanName);
+        HCLive.chatHint();
       } else if (m.t === "_aistatus"){
         UI.toast(mpCleanText(m.text));
       } else if (m.t === "_history"){
@@ -109,7 +112,12 @@ const HCLive = {
       return;
     }
     if (raw.startsWith('{"t":"chat"')){
-      try { const cm = JSON.parse(raw); if (cm.from !== MP.id && HCLive.mentionsMe(cm.text)) HCLive.notify(cm); } catch(e){}
+      try {
+        const cm = JSON.parse(raw);
+        // 1:1 room (me + one other person): every message from them notifies, like a direct chat
+        const direct = HCLive.members.length === 2 && cm.from !== HCLive.who.id;
+        if (cm.from !== MP.id && (direct || HCLive.mentionsMe(cm.text))) HCLive.notify(cm, direct);
+      } catch(e){}
     }
     if (HCLive.peer && HCLive.peer.dc.onmessage) HCLive.peer.dc.onmessage({ data: raw });
   },
@@ -120,14 +128,22 @@ const HCLive = {
     if (/(^|\s)@(all|everyone|here)\b/.test(t)) return true;
     return !!me && (t.includes("@" + me) || t.includes("@" + me.replace(/\s+/g, "")));
   },
+  members: [],
+  chatHint(){
+    const ci = document.getElementById("mp-chat-in"); if (!ci) return;
+    const n = HCLive.members.length;
+    ci.placeholder = n === 1 ? "Only you here — messages go straight to Hermes AI (↑ recalls)"
+      : n === 2 ? "Direct chat with " + (HCLive.members.find(x => x !== MP.name) || "the other person") + " — @hermes asks the AI (↑ recalls)"
+      : "Message — @name notifies, @hermes asks the AI, ↑ recalls";
+  },
   _unread: 0, _title: document.title,
-  notify(cm){
+  notify(cm, direct){
     const who = mpCleanName(cm.name) || "Someone", text = mpCleanText(cm.text);
     // sticky popup (stays until clicked), shown on every tab
     let stack = document.getElementById("hc-mention-pops");
     if (!stack){ stack = document.createElement("div"); stack.id = "hc-mention-pops"; document.body.appendChild(stack); }
     const pop = document.createElement("div"); pop.className = "hc-mention-pop";
-    const w = document.createElement("b"); w.textContent = who + " mentioned you"; w.style.color = mpCleanColor(cm.color);
+    const w = document.createElement("b"); w.textContent = direct ? "Message from " + who : who + " mentioned you"; w.style.color = mpCleanColor(cm.color);
     const x = document.createElement("div"); x.textContent = text;
     pop.append(w, x); pop.title = "Click to dismiss";
     pop.onclick = () => pop.remove();
@@ -144,7 +160,7 @@ const HCLive = {
     if (document.hidden){
       HCLive._unread++; document.title = "(" + HCLive._unread + ") @ " + HCLive._title;
       if ("Notification" in window && Notification.permission === "granted"){
-        try { new Notification(who + " mentioned you", { body: text, tag: "pcbreveng-mention" }); } catch(e){}
+        try { new Notification(direct ? "Message from " + who : who + " mentioned you", { body: text, tag: "pcbreveng-mention" }); } catch(e){}
       }
     }
   },
@@ -261,7 +277,7 @@ const HCLive = {
         layers: (State.layers || []).map(l => ({ name: l.name, side: l.side, w: l.img && l.img.width, h: l.img && l.img.height })),
         components: State.components.map(c => ({
           ref: c.ref, value: c.value, part: c.part, fpId: c.fpId, fpParams: c.fpParams, side: c.side,
-          x: Math.round(c.x), y: Math.round(c.y), rot: c.rot, mod: !!c.mod,
+          x: Math.round(c.x), y: Math.round(c.y), rot: c.rot, mod: !!c.mod, populated: !c.dnp,
           pins: c.pins.map((p, i) => { let pos = null; try { pos = pinWorldPos(c, compFootprint(c).pins[i]); } catch(e){}
             return { num: p.num, name: p.name || undefined, net: HCLive.netName(p.netId), x: pos && Math.round(pos.x), y: pos && Math.round(pos.y) }; }),
         })),
@@ -306,6 +322,7 @@ const HCLive = {
       if (o.pinNames) for (const p of c.pins) if (o.pinNames[p.num] !== undefined) p.name = String(o.pinNames[p.num]);
       if (o.bom) c.bom = Object.assign(c.bom || {}, o.bom);
       if (o.sym !== undefined) HCLive.setSym(c, o.sym);
+      if (o.populated !== undefined){ if (o.populated) delete c.dnp; else c.dnp = true; }
       if (o.fpParams && typeof o.fpParams === "object"){
         if (compEditLocked(c)) throw new Error(c.ref + " is edit-locked");
         const p = { ...c.fpParams, ...o.fpParams };

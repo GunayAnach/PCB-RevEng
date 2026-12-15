@@ -222,6 +222,7 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
     await me.send(_j({"t": "_role", "host": me.host, "room": r.name,
                               "members": [m.name for m in r.members]}))
     await me.send(_j({"t": "_history", "items": history(r.name)}))
+    await r.broadcast(_j({"t": "_members", "names": [m.name for m in r.members]}))
     if not me.host and r.host:
         # host re-broadcasts its full core on its next tick (newcomer gets the board)
         await r.host.send(_j({"t": "_joined", "name": me.name}))
@@ -251,7 +252,9 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
                     cm = {}
                 if cm.get("name"):
                     me.name = str(cm["name"])[:32]
-                if cm.get("from") != AI_ID and AI_MENTION.search(str(cm.get("text", ""))):
+                txt = str(cm.get("text", ""))
+                alone = len(r.members) == 1 and not re.match(r"\s*@(?!hermes\b|ai\b)\S", txt, re.I)
+                if cm.get("from") != AI_ID and (alone or AI_MENTION.search(txt)):
                     asyncio.create_task(ai_answer(r, cm))
             elif raw.startswith('{"t":"hi"') or raw.startswith('{"t":"cur"'):
                 try:
@@ -270,6 +273,7 @@ async def mp_ws(ws: WebSocket, room: str = "bench", name: str = ""):
             r.members.remove(me)
         if me.mp_id:
             await r.broadcast(_j({"t": "_left", "from": me.mp_id, "name": me.name}))
+        await r.broadcast(_j({"t": "_members", "names": [m.name for m in r.members]}))
         if me.host and r.members:
             # promote the longest-connected member; it already holds the synced board
             nxt = min(r.members, key=lambda m: m.joined)
