@@ -316,7 +316,7 @@ const HCXf = {
       deskew.parentNode.insertBefore(b, deskew.nextSibling);
       const bar = document.createElement("div");
       bar.id = "hcxf-bar"; bar.hidden = true;
-      bar.style.cssText = "display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:6px;margin:4px 0;border:1px solid #2ee6ff;border-radius:6px;font-size:11px";
+      bar.style.cssText = "display:none;gap:4px;align-items:center;flex-wrap:wrap;padding:6px;margin:4px 0;border:1px solid #2ee6ff;border-radius:6px;font-size:11px";
       bar.innerHTML = '<b style="color:#2ee6ff">Transform</b><span id="hcxf-name" style="opacity:.8"></span>' +
         '<button type="button" id="hcxf-apply">Apply</button><button type="button" id="hcxf-reset">Reset</button><button type="button" id="hcxf-cancel">Cancel</button>' +
         '<div style="width:100%;opacity:.75">Drag inside photo to move · corners skew · edges stretch · Shift + corner scales · arrows nudge</div>';
@@ -325,6 +325,16 @@ const HCXf = {
       bar.querySelector("#hcxf-apply").onclick = () => HCXf.apply();
       bar.querySelector("#hcxf-reset").onclick = () => HCXf.reset();
       bar.querySelector("#hcxf-cancel").onclick = () => HCXf.cancel();
+      HCXf.ui(false);
+    }
+    const section = document.getElementById("image-layer-section");
+    if (section){
+      const pref = "pcbreveng.imageLayersOpen";
+      try { section.open = localStorage.getItem(pref) !== "false"; } catch(e){}
+      section.addEventListener("toggle", () => {
+        if (!section.open && HCXf.s) HCXf.cancel();
+        try { localStorage.setItem(pref, String(section.open)); } catch(e){}
+      });
     }
   },
   ui(on){

@@ -108,7 +108,7 @@ const HCPhoto = {
         if(pa.node.netId&&pb.node.netId)continue; // do not duplicate or merge existing nets
         const points=t.points.map(([x,y])=>this.world(l,x/sx,y/sy));
         points[0]={x:pa.x,y:pa.y};points[points.length-1]={x:pb.x,y:pb.y};
-        rows.push({a:t.a,b:t.b,side:l.side,layerId:l.id,name:`${l.side}: ${pa.label} ↔ ${pb.label}`,points,pick:false});
+        rows.push({a:t.a,b:t.b,side:l.side,name:`${l.side}: ${pa.label} ↔ ${pb.label}`,points,pick:false});
       }
       return {rows,open:out.unmatched.length,review:out.review.length};
     }));
@@ -154,36 +154,22 @@ const HCPhoto = {
       name:`Via ${i+1} · ${k.confidence} (front ${k.front}, back ${k.back})`,pick:k.confidence==='high'}));
     return {rows,high:rows.filter(r=>r.pick).length,learned:out.learned_from};
   },
-  revealRoute(r){
-    const l=State.layers.find(l=>l.id===r.layerId)||State.layers.find(l=>l.side===r.side);
-    let width=View.width;
-    if(View.split){
-      const pane=paneSideOf('left')===r.side?'left':paneSideOf('right')===r.side?'right':r.side==='back'?'right':'left';
-      if(l)View.paneLayer[pane]=l.id;
-      View.paneSide[pane]=r.side; View.cursorPane=pane;
-      UI.refreshSplitControls();
-      width/=2;
-    }else{
-      if(l && (l!==UI.activeLayer() || !l.visible)){
-        for(const photo of State.layers)photo.visible=photo===l;
-        UI.activeLayerId=l.id;
-        UI.refreshLayerList();
-      }
-      UI.setDrawSide(r.side);
-    }
+  locateRoute(r){
+    if(!r?.points.length)return;
+    const width=View.split?View.width/2:View.width;
     const xs=r.points.map(p=>p.x),ys=r.points.map(p=>p.y);
     const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
-    const sx=x*View.zoom*(View.flip?-1:1)+View.panX,sy=y*View.zoom+View.panY;
-    if(sx<20||sx>width-20||sy<20||sy>View.height-50){
-      View.panX+=width/2-sx; View.panY+=View.height/2-sy;
-    }
-
+    View.panX=width/2-x*View.zoom*(View.flip?-1:1);
+    View.panY=View.height/2-y*View.zoom;
+    requestRender();
   },
   updateReview(){
     const count=this.draft?.rows.filter(r=>r.pick).length||0;
     const apply=this.el('apply');
     apply.disabled=!count;
     apply.textContent=this.draft?.kind==='trace'&&count?`Apply selected (${count})`:'Apply selected';
+    const locate=this.el('locate');
+    locate.hidden=this.draft?.kind!=='trace'; locate.disabled=!count;
     return count;
   },
   list(){
@@ -196,8 +182,8 @@ const HCPhoto = {
         const count=this.updateReview();
         if(this.draft?.kind==='trace'){
           this.activeKind='trace';
-          if(r.pick)this.revealRoute(r);
-          this.status(count?`${count} selected for preview (green on their board side). Click Apply selected to add them to the board.`:'No routes selected. Tick a route to preview it.');
+          if(r.pick)this.draft.focus=r;
+          this.status(count?`${count} selected (green; dashed on the opposite side). Use Locate preview if off-screen, then Apply selected to add them.`:'No routes selected. Tick a route to preview it.');
         }
         requestRender();
       };
@@ -243,19 +229,23 @@ const HCPhoto = {
     ctx.save();ctx.translate(View.panX+(View._paneDX||0),View.panY);ctx.scale(View.zoom*(View.flip?-1:1),View.zoom);
     const rows=trace?[...this.draft.rows.filter(r=>!r.pick),...this.draft.rows.filter(r=>r.pick)]:this.draft.rows;
     for(const r of rows){
-      if(r.side && (trace ? side!==r.side : layer && layer.side!==r.side)) continue;
+      const offSide=trace && r.side!==side;
+      const hasOwnPane=View.split && ['left','right'].some(p=>paneSideOf(p)===r.side);
+      if(trace ? offSide && (!r.pick || hasOwnPane || (View.split && View._paneDX>0)) : layer && r.side && layer.side!==r.side) continue;
       ctx.strokeStyle=r.pick?'#50f0ab':r.conf==='low'?'#ff6b6b':'#ffc863';ctx.lineWidth=(r.pick?4:1.5)/View.zoom;ctx.beginPath();
       if(r.points){for(const [i,p] of r.points.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);}
       else{ctx.arc(r.x,r.y,r.via?Math.max(r.r*1.6,6/View.zoom):7/View.zoom,0,Math.PI*2);}
       if(trace && r.pick){
+        if(offSide)ctx.setLineDash([7/View.zoom,4/View.zoom]);
         ctx.save();ctx.strokeStyle='#101820';ctx.lineWidth=8/View.zoom;ctx.lineJoin=ctx.lineCap='round';ctx.stroke();ctx.restore();
       }
-      ctx.stroke();
+      ctx.stroke();ctx.setLineDash([]);
     }
     ctx.restore();
   },
   install(){
     this.el('place').onclick=()=>this.run('place');this.el('trace').onclick=()=>this.run('trace');this.el('via').onclick=()=>this.run('via');
+    this.el('locate').onclick=()=>{const d=this.draft;if(d?.kind==='trace')this.locateRoute(d.focus?.pick?d.focus:d.rows.find(r=>r.pick));};
     this.el('apply').onclick=()=>this.apply();this.el('discard').onclick=()=>{if(this.draft)this.activeKind=this.draft.kind;this.clear();this.status('Preview discarded. Nothing applied.');};
     this.el('all').onclick=()=>{if(!this.draft||this.draft.kind==='trace')return;this.draft.rows.forEach(r=>r.pick=true);this.list();this.el('apply').disabled=false;};
     const draw=window.drawWorld;window.drawWorld=function(ctx){const result=draw.call(this,ctx);HCPhoto.draw(ctx);return result;};

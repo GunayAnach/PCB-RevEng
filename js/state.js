@@ -830,6 +830,7 @@ function fitBitmapTo(img, w, h){
 function loadProject(json, done){
   const s = _wrapLegacyBoards(JSON.parse(json));
   if (s.app !== "pcb-reveng") throw new Error("Not a PCB RevEng project file");
+  if (typeof HCXf !== "undefined" && HCXf.s) HCXf.cancel();
   State.pxPerMm = s.pxPerMm || 10;
   State.viaR = s.viaR || 8;
   State.viaHole = s.viaHole || 3.6;
@@ -919,6 +920,7 @@ function loadProject(json, done){
 }
 
 function resetProject(){
+  if (typeof HCXf !== "undefined" && HCXf.s) HCXf.cancel();
   State.pxPerMm = 10;
   State.layerCount = 2;
   State.viaR = 5;      // 1 mm Ø
