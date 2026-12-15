@@ -97,7 +97,8 @@ UI.buildHelp = () => {
       [k("tool.align"),"Align image layer"],[k("tool.measure"),"Measure a distance"],
     ]],
     ["View", [
-      ["Mouse wheel","Zoom at cursor"],["Space + drag / middle drag","Pan"],
+      ["Mouse wheel","Zoom at cursor"],["Right / middle drag or Space + drag","Pan (right drag also works with a two-finger trackpad click)"],
+      ["Shift + right-click","Open the canvas menu on empty space"],
       ["Arrow keys","Pan the view (Shift = half a screen per press)"],
       [k("view.flip"),"Flip/Mirror (look from back)"],["Home / " + k("view.fit"),"Zoom to fit"],
       ["1 … 9, 0","Switch view to image layer 1–10 (or toggle visibility — see Board/display panel)"],

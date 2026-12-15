@@ -578,10 +578,53 @@ function nudgeDropHint(){
 /* ---------------- canvas events ---------------- */
 function wireCanvas(){
   const cv = View.canvas;
+  let secondaryPan = null;
+  const panTo = (e) => {
+    const p = secondaryPan, dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!p.moved && Math.hypot(dx, dy) < 4) return;
+    p.moved = true;
+    View.panX = p.panX + dx; View.panY = p.panY + dy;
+    requestRender();
+  };
+  const endSecondaryPan = () => {
+    const p = secondaryPan;
+    if (p){ cv.style.cursor = p.cursor; secondaryPan = null; }
+    return p;
+  };
   ["pointerdown","wheel"].forEach(ev => cv.addEventListener(ev, nudgeDropHint, { passive:true }));
-  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); onPointerDown(e); });
-  cv.addEventListener("pointermove", onPointerMove);
-  cv.addEventListener("pointerup", onPointerUp);
+  cv.addEventListener("pointerdown", e => {
+    if (secondaryPan) return;
+    if (e.button === 2){
+      e.preventDefault();
+      if (Tools.drag) return;
+      cv.setPointerCapture(e.pointerId);
+      UI.hideContextMenu(); stopEdgeScroll(); View.cursorLabel = null;
+      secondaryPan = {id:e.pointerId, x:e.clientX, y:e.clientY, panX:View.panX, panY:View.panY,
+                      cursor:cv.style.cursor, moved:false, menu:e.shiftKey};
+      cv.style.cursor = "grabbing";
+      return;
+    }
+    cv.setPointerCapture(e.pointerId);
+    onPointerDown(e);
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!secondaryPan) return onPointerMove(e);
+    if (secondaryPan.id === e.pointerId) panTo(e);
+  });
+  cv.addEventListener("pointerup", e => {
+    if (!secondaryPan) { if (e.button !== 2) onPointerUp(e); return; }
+    if (secondaryPan.id !== e.pointerId) return;
+    panTo(e);
+    const p = endSecondaryPan();
+    if (p.moved) return;
+    const pt = canvasPoint(e); updatePane(pt);
+    const w = screenToWorld(pt.x, pt.y);
+    // A stationary secondary click keeps object menus. Blank canvas is pan-only
+    // unless Shift is held, so there is no placement menu under a trackpad click.
+    if (p.menu || (!Tools.tracePts && !Tools.pending && hitTest(w.x, w.y))) canvasMenu(e, w);
+  });
+  for (const ev of ["pointercancel", "lostpointercapture"])
+    cv.addEventListener(ev, e => { if (secondaryPan?.id === e.pointerId) endSecondaryPan(); });
   // ghost tools (via/component/trace) hold no pointer capture, so no move events fire once
   // the cursor leaves the canvas — the auto-pan RAF would otherwise keep scrolling from the
   // last in-canvas point. Stop it on leave. (A real drag captures the pointer, so leave
@@ -590,6 +633,13 @@ function wireCanvas(){
   cv.addEventListener("dblclick", onDoubleClick);
   cv.addEventListener("contextmenu", e => {
     e.preventDefault();
+    // macOS can fire this at button-down; other browsers fire at release. The
+    // pointerup handler above is the sole menu path for secondary-button gestures.
+    if (secondaryPan || e.button === 2 || e.pointerType) return;
+    const pt = canvasPoint(e); updatePane(pt);
+    canvasMenu(e, screenToWorld(pt.x, pt.y));
+  });
+  function canvasMenu(e, w){
     if (Tools.name === "trace" && Tools.tracePts){ finishTrace(); return; }
     // while a component is armed for placement, a right-click resets the tool exactly like
     // pressing Esc and then C: the armed part is dropped and the component tool is re-armed
@@ -600,11 +650,8 @@ function wireCanvas(){
       setTool("component");   // = C
       return;
     }
-    const pt = canvasPoint(e);
-    updatePane(pt);
-    const w = screenToWorld(pt.x, pt.y);
     showCanvasContextMenu(e.clientX, e.clientY, w);
-  });
+  }
   cv.addEventListener("wheel", e => {
     e.preventDefault();
     const pt = canvasPoint(e);
