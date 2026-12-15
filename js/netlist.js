@@ -928,12 +928,64 @@ function schArrangeManual(geo){
    Every automatic layout is snapped to the sheet grid here, so the symbols' pin tips land on it
    (they come out of the packers/relaxations as arbitrary floats). "manual" is NOT re-snapped: it
    returns the positions the Schematic tab stored, which hand-drawn wires are anchored to. */
+function schArrangeAutoPosition(geo){
+  const parts=State.components.filter(c=>geo.has(c.id));
+  if (!parts.length) return new Map();
+  const cmp=(a,b)=>_refCmp(a.ref,b.ref);
+  const hub=[...parts].sort((a,b)=>Number(/^U\d/i.test(b.ref))-Number(/^U\d/i.test(a.ref)) || b.pins.length-a.pins.length || cmp(a,b))[0];
+  const hg=geo.get(hub.id), pins=new Map();
+  hub.pins.forEach((p,i)=>{
+    const g=hg.pins[i], n=getNet(p.netId);
+    if (!g || !n || schIsPowerNet(n)) return;
+    const q=schXf(hub,g.x,g.y);
+    if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) return;
+    const list=pins.get(p.netId)||[]; list.push(q); pins.set(p.netId,list);
+  });
+  const left=[], right=[], spare=[];
+  for (const c of parts){
+    if (c===hub) continue;
+    const hits=[...new Set(c.pins.map(p=>p.netId))].flatMap(id=>pins.get(id)||[]);
+    if (!hits.length){ spare.push(c); continue; }
+    const x=hits.reduce((s,p)=>s+p.x,0), y=hits.reduce((s,p)=>s-p.y,0)/hits.length;
+    (x<0 || (!x && left.length<=right.length) ? left : right).push({c,y});
+  }
+  const grid=SCH_GRID;
+  const size=c=>{
+    const g=geo.get(c.id), swap=schRotOf(c)%180!==0;
+    const w=swap?g.bh:g.bw,h=swap?g.bw:g.bh;
+    const name=Math.max(0,...c.pins.map(p=>getNet(p.netId)?.name.length||0));
+    return {w:w+12+1.6*name,h:h+13}; // clearance for pins, labels and values
+  };
+  const width=list=>Math.max(0,...list.map(({c})=>size(c).w));
+  const span=list=>list.reduce((s,{c})=>s+Math.ceil(size(c).h/grid)*grid,0);
+  const hw=size(hub).w, lw=width(left), rw=width(right);
+  const center=schSnap(18+lw+hw/2), y0=schSnap(18+Math.max(span(left),span(right),size(hub).h)/2);
+  const positions=new Map([[hub.id,{x:center,y:y0}]]);
+  for (const [list,x] of [[left,center-(hw+lw)/2],[right,center+(hw+rw)/2]]){
+    let y=y0-span(list)/2;
+    list.sort((a,b)=>a.y-b.y||cmp(a.c,b.c));
+    for (const {c} of list){
+      const h=Math.ceil(size(c).h/grid)*grid;
+      positions.set(c.id,{x:schSnap(x),y:schSnap(y+h/2)}); y+=h;
+    }
+  }
+  let x=18, y=y0+Math.max(span(left),span(right),size(hub).h)/2+12, row=0;
+  const limit=Math.max(130,18+lw+hw+rw);
+  for (const c of spare.sort(cmp)){
+    const {w,h}=size(c);
+    if (x>18 && x+w>limit){x=18;y+=row;row=0;}
+    positions.set(c.id,{x:schSnap(x+w/2),y:schSnap(y+h/2)});x+=w+grid;row=Math.max(row,h+grid);
+  }
+  return positions;
+}
+
 function schArrange(mode, geo){
   const comps = State.components;
   if (!comps.length) return new Map();
   if (mode === "manual") return schArrangeManual(geo);
   let pos;
   switch (mode){
+    case "auto-position": pos = schArrangeAutoPosition(geo); break;
     case "pcb":     pos = schArrangePCB(geo); break;
     case "closest": pos = schArrangeClosest(geo); break;
     case "opt":     pos = schArrangeOpt(geo); break;

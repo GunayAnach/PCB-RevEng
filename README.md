@@ -5,9 +5,19 @@
 A zero-dependency open-source web app for reverse-engineering and repairing electronic PCBs from photos and exporting
 a netlist you can import into EDAs like KiCad.
 
-No building needed, no CDN, no server-side code. All local in your browser.
+The core editor runs locally in your browser without a build or CDN. This fork also includes an optional Studio container for photo automation, KiCad footprint previews, and live rooms; see [FORK.md](FORK.md).
 
 ## Screenshots
+
+**Photo workbench** — board photos, editable copper overlays, and separate review steps for the board edge, parts, vias, and routes.
+
+![Photo workbench showing a traced sample PCB and the Photo Automation sidebar](docs/screenshots/photo-workbench.png)
+
+**Schematic AutoPosition** — detail of the sample board organized around its main IC, with named nets instead of crossing routing guides. Use **Routing guides** or the **Wire** tool when you want to draw explicit schematic wires.
+
+![AutoPosition schematic detail showing the main IC, nearby components and net labels](docs/screenshots/auto-position.png)
+
+### Upstream screenshots
 
 <img width="1395" height="884" alt="firefox_Y0DzZSV5TD" src="https://github.com/user-attachments/assets/736af8c8-6c51-42c1-9f27-7dab81b1b7d5" /><img width="1395" height="881" alt="explorer_fNPKyWTlEj" src="https://github.com/user-attachments/assets/6d7c0738-7ff6-4e43-b938-0b9a53c8c6be" />
 

@@ -178,6 +178,7 @@
   <!-- ======= SCHEMATIC EDITOR (tab) ======= -->
   <div id="schematic-pane" style="display:none">
     <div id="sch-toolbar">
+      <button id="sch-auto-position" title="Arrange around the main IC, order nearby parts by the IC pins they connect to, and show net labels instead of crossing guides.">AutoPosition</button>
       <label class="tb-label" for="sch-arrange">Arrange</label>
       <select id="sch-arrange" title="Auto-arrangement to apply — your manual positions are kept until you press Apply">
         <option value="type" selected>Sorted — group part types</option>
@@ -189,6 +190,7 @@
       </select>
       <button id="sch-arrange-go" title="Re-place every symbol with the chosen auto-arrangement (undoable)">Apply</button>
       <button id="sch-fit" title="Zoom to fit all symbols">Fit</button>
+      <label class="sch-chk" title="Show guides for schematic wires you can draw; these do not indicate disconnected PCB traces."><input type="checkbox" id="sch-routing-guides"> Routing guides</label>
       <button id="sch-wire" title="Draw schematic wires  [W] — start on a pin, click corners (snapped to 90°), end on a pin of the same net. Green = net fully wired, red = dangling / incomplete. R flips H/V-first while drawing. Esc exits.">Wire</button>
       <label class="sch-chk" title="Show every connected pin's net name sticking out of the pin (faint). N pins a movable label to the hovered pin or wire instead (manual labels are exported)."><input type="checkbox" id="sch-autolabels" checked> Net labels</label>
       <button id="sch-export" title="Export the schematic (.kicad_sch) using this arrangement">Export…</button>
@@ -998,7 +1000,7 @@
 <script src="js/alignobj.js?v=2"></script>
 <script src="js/keymap.js?v=71"></script>
 <script src="js/resolver.js?v=49"></script>
-<script src="js/netlist.js?v=98-hc1"></script>
+<script src="js/netlist.js?v=98-hc2"></script>
 <script src="js/eagle.js?v=4"></script>
 <script src="js/easyeda.js?v=13"></script>
 <script src="js/gencad.js?v=5"></script>
@@ -1015,7 +1017,7 @@
 <script src="js/fpdialog.js?v=72"></script>
 
 <script src="js/quickadd.js?v=22"></script>
-<script src="js/schematic.js?v=74"></script>
+<script src="js/schematic.js?v=75"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
 <script src="js/projects.js?v=10"></script>

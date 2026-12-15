@@ -893,7 +893,8 @@ Sch.render = () => {
   }
 
   const conn = schConnectivity(comps, geo);
-  schDrawRatlines(ctx, comps, geo, conn);
+  // Ratlines are schematic routing guides, not evidence that the PCB net is open.
+  if (Sch.mode === "wire" || $("#sch-routing-guides").checked) schDrawRatlines(ctx, comps, geo, conn);
   schDrawWires(ctx, conn);
   schDrawJunctions(ctx);
   for (const c of comps) schDrawSymbol(ctx, c, geo.get(c.id));
@@ -1148,7 +1149,7 @@ function schDrawNetLabels(ctx, comps, geo){
     ctx.fillStyle = "rgba(111,146,184,0.62)";
     for (const c of comps){
       const g = geo.get(c.id);
-      if (g && (g.isBox || g.isConn)) continue;      // ICs/connectors name pins inside the box instead
+      if (!g) continue;                            // pin names inside a box are not net names
       for (let i = 0; i < c.pins.length; i++){
         const pin = c.pins[i];
         if (!pin.netId || manual.has(c.id + ":" + i)) continue;
@@ -3591,8 +3592,8 @@ Sch.wire = () => {
     e.stopImmediatePropagation();
   }, true);
 
-  $("#sch-arrange-go").addEventListener("click", async () => {
-    const mode = $("#sch-arrange").value;
+  const arrange = mode => {
+    if (mpDenied("editSchBom", "arrange schematic") || !State.components.length) return;
     if (mode === "ai"){ Sch.arrangeAI(); return; }
     // re-arranging moves every part, so any hand-drawn wires would be left dangling —
     // clear them, but warn first so the user can back out (undoable either way).
@@ -3608,10 +3609,20 @@ Sch.wire = () => {
       if (p){ c.schX = schSnap(p.x); c.schY = schSnap(p.y); }
       schUpdateWiresFor(c);
     }
+    if (mode === "auto-position"){
+      $("#sch-routing-guides").checked = false;
+      $("#sch-autolabels").checked = true;
+      try { localStorage.setItem("pcbreveng.sch.autoLabels","on"); } catch(e){}
+      Sch.setMode("select");
+    }
+    markDirty();
     Sch.fit();
-    UI.toast("Schematic re-arranged (" + $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim() + ")" +
+    UI.toast("Schematic re-arranged (" + (mode === "auto-position" ? "AutoPosition" : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
       (hadWires ? " — wires cleared" : "") + " — undoable");
-  });
+  };
+  $("#sch-arrange-go").addEventListener("click", () => arrange($("#sch-arrange").value));
+  $("#sch-auto-position").addEventListener("click", () => arrange("auto-position"));
+  $("#sch-routing-guides").addEventListener("change", Sch.requestRender);
   $("#sch-fit").addEventListener("click", () => Sch.fit());
   $("#sch-wire").addEventListener("click", () => {
     Sch.setMode(Sch.mode === "wire" ? "select" : "wire");
