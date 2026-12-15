@@ -101,7 +101,7 @@ def lock_for(key):
 
 
 def render(kind, lib, bare):
-    key = hashlib.sha1(f"{kind}|{lib}|{bare}|v4".encode()).hexdigest()
+    key = hashlib.sha1(f"{kind}|{lib}|{bare}|v5".encode()).hexdigest()
     out = CACHE / (key + (".svg" if kind == "svg" else ".png"))
     if out.is_file():
         return out
