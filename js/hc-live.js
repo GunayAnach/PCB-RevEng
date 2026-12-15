@@ -154,6 +154,43 @@ const HCLive = {
     }
   },
 
+  /* ---------- chat input: ↑ / ↓ step through messages I sent (edit, then Enter to resend) ---------- */
+  SENT_KEY: "hc.chatSent",
+  sent(){ try { return JSON.parse(localStorage.getItem(HCLive.SENT_KEY) || "[]"); } catch(e){ return []; } },
+  wireChatRecall(inp){
+    if (!inp || inp._hcRecall) return;
+    inp._hcRecall = true;
+    // record every chat line this page sends (Enter or the Send button both go through mpBroadcast)
+    const ob = window.mpBroadcast;
+    window.mpBroadcast = function(obj){
+      if (obj && obj.t === "chat" && obj.from === MP.id && obj.text){
+        const s = HCLive.sent().filter(x => x !== obj.text); s.push(obj.text);
+        try { localStorage.setItem(HCLive.SENT_KEY, JSON.stringify(s.slice(-50))); } catch(e){}
+        HCLive._recall = -1;
+      }
+      return ob.apply(this, arguments);
+    };
+    HCLive._recall = -1; HCLive._draft = "";
+    inp.addEventListener("keydown", e => {
+      const s = HCLive.sent();
+      if (e.key === "ArrowUp" && s.length && (HCLive._recall >= 0 || !inp.value || inp.selectionStart === 0)){
+        e.preventDefault();
+        if (HCLive._recall < 0){ HCLive._draft = inp.value; HCLive._recall = s.length; }
+        HCLive._recall = Math.max(0, HCLive._recall - 1);
+        inp.value = s[HCLive._recall];
+      } else if (e.key === "ArrowDown" && HCLive._recall >= 0){
+        e.preventDefault();
+        HCLive._recall++;
+        if (HCLive._recall >= s.length){ HCLive._recall = -1; inp.value = HCLive._draft; }
+        else inp.value = s[HCLive._recall];
+      } else if (e.key === "Escape" && HCLive._recall >= 0){
+        e.preventDefault(); HCLive._recall = -1; inp.value = HCLive._draft;
+      } else return;
+      const n = inp.value.length; inp.setSelectionRange(n, n);
+    });
+    inp.addEventListener("input", () => { if (HCLive._recall >= 0) HCLive._recall = -1; });
+  },
+
   refreshBtn(){
     const b = document.getElementById("btn-mp");
     if (b) b.classList.toggle("hclive-on", !!HCLive.peer);
@@ -467,7 +504,8 @@ const HCLive = {
     const jb = document.getElementById("hclive-join");
     if (jb) jb.addEventListener("click", () => HCLive.askNotifyPermission());
     const ci = document.getElementById("mp-chat-in");
-    if (ci && !ci.placeholder.includes("@")) ci.placeholder = "Message — @name notifies, @hermes asks the AI";
+    if (ci && !ci.placeholder.includes("@")) ci.placeholder = "Message — @name notifies, @hermes asks the AI, ↑ recalls";
+    HCLive.wireChatRecall(ci);
     const ol = window.mpLeave;   // upstream "Leave" also leaves the room
     window.mpLeave = function(){ const r = ol.apply(this, arguments); if (HCLive.ws) HCLive.leave(false); return r; };
     const room = localStorage.getItem(HCLive.LS);
