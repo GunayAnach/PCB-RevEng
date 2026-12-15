@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PCB RevEng - Reverse Engineering Workbench</title>
 
-<link rel="stylesheet" href="css/style.css?v=89">
+<link rel="stylesheet" href="css/style.css?v=90">
 
 </head>
 <body>
@@ -19,6 +19,13 @@
 
   <!-- ======= EDITOR TABS (Visual / Schematic / BOM) ======= -->
   <div id="editor-tabs">
+    <div id="project-actions" class="tb-group" role="group" aria-label="Project commands">
+      <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="Open the project on GitHub">PCB<span>RevEng</span></a>
+      <button id="btn-new" type="button" title="New project">New</button>
+      <button id="btn-open" type="button" title="Open project (.pcbrev.json) or import a board — EAGLE (.brd) / GENCAD (.cad)  [Ctrl+O]">Open</button>
+      <button id="btn-save" type="button" title="Save project  [Ctrl+S]">Save</button>
+      <button id="btn-export" type="button" title="Export netlist / BOM / schematic  [Ctrl+E]">Export</button>
+    </div>
     <button type="button" id="tab-visual" class="ed-tab active" title="Board editor — layers, traces, components">Visual editor</button>
     <button type="button" id="tab-schematic" class="ed-tab" title="Schematic editor — arrange the exported schematic">Schematic</button>
     <button type="button" id="tab-bom" class="ed-tab" title="BOM editor — edit values, designators, footprints &amp; custom columns">BOM</button>
@@ -29,15 +36,6 @@
 
   <!-- ======= TOP BAR ======= -->
   <header id="topbar">
-    <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="Open the project on GitHub">PCB<span>RevEng</span></a>
-
-    <div class="tb-group">
-      <button id="btn-new"        title="New project">New</button>
-      <button id="btn-open"       title="Open project (.pcbrev.json) or import a board — EAGLE (.brd) / GENCAD (.cad)  [Ctrl+O]">Open</button>
-      <button id="btn-save"       title="Save project  [Ctrl+S]">Save</button>
-      <button id="btn-export"     title="Export netlist / BOM / schematic  [Ctrl+E]">Export</button>
-    </div>
-
     <div class="tb-group" id="toolbar">
       <button class="tool" data-tool="select"    title="Select / Move  [S]">&#9650;<span>Select</span></button>
       <button class="tool" data-tool="component" title="Place component  [C]">&#11034;<span>Comp</span></button>
@@ -67,7 +65,7 @@
       <button id="btn-redo" title="Redo  [Ctrl+Y]">&#8631;</button>
       <button id="btn-history" title="Undo timeline — revert single actions selectively">&#128338;</button>
       <button id="btn-options" title="Options — board &amp; display settings">&#9881; Options</button>
-      <button id="btn-keys" title="Hotkey editor">&#9000;</button>
+
       <button id="btn-lab" title="Experimental features">&#128300;</button>
       <button id="btn-mp" title="Multiplayer — work on this board together, live over a direct P2P (WebRTC) connection. No account, no server: connect by exchanging two short codes.">&#128101; Live</button>
       <button id="btn-help" title="Help / hotkeys  [?]">?</button>
@@ -561,7 +559,7 @@
       </div>
 
     </div>
-    <div class="dlg-buttons"><button id="options-close" class="primary">Close</button></div>
+    <div class="dlg-buttons"><button id="btn-keys" type="button">Hotkey Editor…</button><button id="options-close" class="primary">Close</button></div>
   </dialog>
 
   <!-- ======= CHECKER ======= -->
@@ -1009,8 +1007,8 @@
 <script src="js/ai.js?v=5"></script>
 <script src="js/autosave.js?v=62"></script>
 <script src="js/multiplayer.js?v=18-b2"></script>
-<script src="js/tour.js?v=1"></script>
-<script src="js/main.js?v=149"></script>
+<script src="js/tour.js?v=2"></script>
+<script src="js/main.js?v=150"></script>
 <script src="js/hc-autoalign.js?v=2"></script>
 <script src="js/hc-mod.js?v=1"></script>
 <script src="js/hc-live.js?v=11"></script>

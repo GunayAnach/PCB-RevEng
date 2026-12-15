@@ -58,12 +58,15 @@ function wireToolbar(){
   $("#btn-help").addEventListener("click", ()=> $("#help-dialog").showModal());
   wireLab();
 
-  $("#btn-new").addEventListener("click", ()=>{
+  $("#btn-new").addEventListener("click", async ()=>{
     if (!confirm("Start a new project? Unsaved work will be lost.")) return;
+    if (typeof mpDenied === "function" && mpDenied("openProjects", "start a new project")) return;
+    // A queued autosave may still hold the old board. Let it finish before clearing it.
+    await Autosave.pendingWrite;
     resetProject(); UI.select(null); UI.activeLayerId = null;
     if (typeof projSetActive === "function") projSetActive(null);   // a new board belongs to no project (autosaves to the Autosave slot)
-    if (Autosave.ready){ storeDel("autosave"); storeDel("autosave_imgs"); storeDel("autosave_undo"); storeDel("autosave_meta"); }
     Autosave.dirty = false; Autosave.lastSaved = null; updateSaveStatus();
+    if (Autosave.ready) await Promise.all(AS_KEYS.map(storeDel));
     UI.rebuildSideSelect(); syncSettings();
     UI.refreshLayerList(); UI.refreshNets(); requestRender();
   });
