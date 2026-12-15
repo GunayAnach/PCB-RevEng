@@ -178,12 +178,13 @@
   <!-- ======= SCHEMATIC EDITOR (tab) ======= -->
   <div id="schematic-pane" style="display:none">
     <div id="sch-toolbar">
-      <button id="sch-auto-position" title="Arrange around the main IC, order nearby parts by the IC pins they connect to, and show net labels instead of crossing guides.">AutoPosition</button>
+      <button id="sch-auto-position" title="Place symbols where their parts sit in the board view, spreading them out for readability.">AutoPosition</button>
       <label class="tb-label" for="sch-arrange">Arrange</label>
       <select id="sch-arrange" title="Auto-arrangement to apply — your manual positions are kept until you press Apply">
         <option value="type" selected>Sorted — group part types</option>
         <option value="name">Sorted by name</option>
         <option value="pcb">Same as PCB — keep board positions</option>
+        <option value="auto-position">IC-centered — group by main IC pins</option>
         <option value="closest">Closest — group by net distance</option>
         <option value="opt">Optimized — nets closest, no overlap</option>
         <option value="ai">🤖 AI (experimental — enable in 🔬)</option>
@@ -1017,7 +1018,7 @@
 <script src="js/fpdialog.js?v=72"></script>
 
 <script src="js/quickadd.js?v=22"></script>
-<script src="js/schematic.js?v=75"></script>
+<script src="js/schematic.js?v=76"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
 <script src="js/projects.js?v=10"></script>

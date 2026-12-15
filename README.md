@@ -13,9 +13,9 @@ The core editor runs locally in your browser without a build or CDN. This fork a
 
 ![Photo workbench showing a traced sample PCB and the Photo Automation sidebar](docs/screenshots/photo-workbench.png)
 
-**Schematic AutoPosition** — detail of the sample board organized around its main IC, with named nets instead of crossing routing guides. Use **Routing guides** or the **Wire** tool when you want to draw explicit schematic wires.
+**Schematic layouts** — **AutoPosition** follows the physical PCB layout so parts are easy to find in either view. The **IC-centered** arrangement (pictured) groups parts around the main IC instead. Use **Routing guides** or the **Wire** tool when you want to draw explicit schematic wires.
 
-![AutoPosition schematic detail showing the main IC, nearby components and net labels](docs/screenshots/auto-position.png)
+![IC-centered schematic detail showing the main IC, nearby components and net labels](docs/screenshots/auto-position.png)
 
 ### Upstream screenshots
 

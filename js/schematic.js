@@ -3592,7 +3592,7 @@ Sch.wire = () => {
     e.stopImmediatePropagation();
   }, true);
 
-  const arrange = mode => {
+  const arrange = (mode, quick = false) => {
     if (mpDenied("editSchBom", "arrange schematic") || !State.components.length) return;
     if (mode === "ai"){ Sch.arrangeAI(); return; }
     // re-arranging moves every part, so any hand-drawn wires would be left dangling —
@@ -3609,7 +3609,7 @@ Sch.wire = () => {
       if (p){ c.schX = schSnap(p.x); c.schY = schSnap(p.y); }
       schUpdateWiresFor(c);
     }
-    if (mode === "auto-position"){
+    if (quick || mode === "auto-position"){
       $("#sch-routing-guides").checked = false;
       $("#sch-autolabels").checked = true;
       try { localStorage.setItem("pcbreveng.sch.autoLabels","on"); } catch(e){}
@@ -3617,11 +3617,11 @@ Sch.wire = () => {
     }
     markDirty();
     Sch.fit();
-    UI.toast("Schematic re-arranged (" + (mode === "auto-position" ? "AutoPosition" : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
+    UI.toast("Schematic re-arranged (" + (quick ? "AutoPosition: board layout" : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
       (hadWires ? " — wires cleared" : "") + " — undoable");
   };
   $("#sch-arrange-go").addEventListener("click", () => arrange($("#sch-arrange").value));
-  $("#sch-auto-position").addEventListener("click", () => arrange("auto-position"));
+  $("#sch-auto-position").addEventListener("click", () => arrange("pcb", true));
   $("#sch-routing-guides").addEventListener("change", Sch.requestRender);
   $("#sch-fit").addEventListener("click", () => Sch.fit());
   $("#sch-wire").addEventListener("click", () => {
