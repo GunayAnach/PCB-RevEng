@@ -218,6 +218,10 @@
     <div id="projects-toolbar">
       <span class="dlg-title" style="margin:0">Projects <span id="projects-count" class="dlg-sub"></span></span>
       <button id="proj-saveas" title="Store the board you are editing as a new project in browser storage">＋ Save current project as new project</button>
+      <button id="hc-local-pick" type="button" title="Create or link the current project and autosave a copy to a folder on this device">Autosave to local folder…</button>
+      <button id="hc-local-resume" type="button" hidden>Allow folder access</button>
+      <button id="hc-local-forget" type="button" hidden title="Stop saving to this folder without deleting its last file">Unlink folder</button>
+      <span id="hc-local-status" class="dlg-sub" role="status"></span>
       <button id="proj-upload" title="Add .pcbrev.json project files to browser storage (the current board is untouched)">⬆ Upload file…</button>
       <button id="proj-paste-import" title="Import a shared board from a link (dpaste.com share links or any URL serving the project JSON) — pastebin.com works via copy &amp; paste">🌐 Import from URL…</button>
       <input type="file" id="file-proj-upload" accept=".json,application/json" multiple hidden>
@@ -1001,9 +1005,9 @@
 <script src="js/schematic.js?v=74"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
-<script src="js/projects.js?v=9"></script>
+<script src="js/projects.js?v=10"></script>
 <script src="js/ai.js?v=5"></script>
-<script src="js/autosave.js?v=61"></script>
+<script src="js/autosave.js?v=62"></script>
 <script src="js/multiplayer.js?v=18-b2"></script>
 <script src="js/tour.js?v=1"></script>
 <script src="js/main.js?v=149"></script>
@@ -1015,6 +1019,7 @@
 <script src="js/hc-populated.js?v=2"></script>
 <script src="js/hc-board.js?v=3"></script>
 <script src="js/hc-transform.js?v=1"></script>
+<script src="js/hc-local-project.js?v=1"></script>
 
 </body>
 </html>

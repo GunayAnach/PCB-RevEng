@@ -29,6 +29,7 @@ function projSetActive(id){
     else localStorage.removeItem("pcbreveng.activeProject");
   } catch(e){}
   Projects.refreshBadge();
+  if (typeof HCLocal !== "undefined") HCLocal.activate(Projects.activeId);
 }
 
 /* the tab bar's right-side "📁 project name" label — follows the active project */

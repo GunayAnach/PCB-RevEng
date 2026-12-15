@@ -50,18 +50,20 @@ function autosaveTick(){
     }
     try {
       const full = serializeProject();
+      const projectId = typeof Projects !== "undefined" ? Projects.activeId : null;
       const savedAt = Date.now();
       // Publish one checkpoint: interrupted saves must not pair a new crop's
       // transform with the previous bitmap. OPFS publishes on close; IDB is transactional.
       const undo = JSON.stringify({ stack: Undo.stack, redo: Undo.redo });
-      await storePut("autosave_bundle", `{"project":${full},"undo":${undo},"savedAt":${savedAt},"activeLayerId":${JSON.stringify(UI.activeLayerId ?? null)}}`);
+      await storePut("autosave_bundle", `{"project":${full},"undo":${undo},"savedAt":${savedAt},"projectId":${JSON.stringify(projectId)},"activeLayerId":${JSON.stringify(UI.activeLayerId ?? null)}}`);
       Autosave.lastSaved = savedAt;
       Autosave.error = false;
       // mirror the board into its OPFS project: the ACTIVE project when one is open (so
       // it stays current without a manual 💾 Save), else the special Autosave slot
       if (typeof projAutosaveMirror === "function"){
-        try { await projAutosaveMirror(full); } catch(e){}
+        try { if (Projects.activeId === projectId) await projAutosaveMirror(full); } catch(e){}
       }
+      if (typeof HCLocal !== "undefined") await HCLocal.write(projectId, full);
     } catch (e){
       // quota / write error — the change is NOT saved, so keep it pending for the next tick
       // (we optimistically cleared dirty above; put it back so we don't report a false save)
@@ -293,6 +295,7 @@ async function autosaveInit(){
       }
       Autosave.restoring = true;
       loadProject(JSON.stringify(proj), () => {
+        if (bundled && "projectId" in saved && typeof projSetActive === "function") projSetActive(saved.projectId);
         // restore the undo/redo timeline (loadProject clears it)
         if (undoData){
           try {
