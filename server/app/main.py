@@ -125,4 +125,21 @@ async def warp(image: UploadFile = File(...), H: str = Form(...), width: int = F
         raise HTTPException(400, str(e)) from e
 
 
+# ---------- KiCad footprint previews (rendered on the Studio host, tools/fp-preview-server.py) ----------
+FP_PREVIEW = os.environ.get("FP_PREVIEW_URL", "http://host.docker.internal:8791").rstrip("/")
+
+
+@app.get("/api/fp-preview/{kind}")
+async def fp_preview(kind: str, name: str):
+    if kind not in ("svg", "3d") or not (0 < len(name) <= 200):
+        raise HTTPException(404)
+    try:
+        async with httpx.AsyncClient(timeout=150) as c:
+            r = await c.get(f"{FP_PREVIEW}/{kind}", params={"name": name})
+    except httpx.HTTPError:
+        raise HTTPException(503, "footprint preview service is not running on the Studio")
+    hdr = {k: v for k, v in r.headers.items() if k.lower() in ("cache-control", "x-model", "x-footprint")}
+    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "text/plain"), headers=hdr)
+
+
 app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="app")

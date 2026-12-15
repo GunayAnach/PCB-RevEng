@@ -80,7 +80,15 @@ function _kfStyle(){
     "#kf-dropdown{z-index:99999;overflow:auto;max-height:340px;background:#1c222b;" +
     "border:1px solid #3c4856;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);font-size:12px}" +
     "#kf-dropdown .kf-item{padding:4px 9px;color:#cdd5df;cursor:pointer;white-space:nowrap}" +
-    "#kf-dropdown .kf-item:hover,#kf-dropdown .kf-item.sel{background:#2a3340;color:#fff}";
+    "#kf-dropdown .kf-item:hover,#kf-dropdown .kf-item.sel{background:#2a3340;color:#fff}" +
+    "#kf-preview{z-index:99999;width:470px;background:#1c222b;border:1px solid #3c4856;border-radius:8px;padding:8px;" +
+    "box-shadow:0 8px 24px rgba(0,0,0,.6);pointer-events:none;font-size:11px;color:#aab4c2}" +
+    "#kf-preview .kfp-name{color:#fff;font-size:12px;margin-bottom:6px;word-break:break-all}" +
+    "#kf-preview .kfp-row{display:flex;gap:8px}#kf-preview figure{margin:0;flex:1;text-align:center}" +
+    "#kf-preview img{width:223px;height:170px;object-fit:contain;border-radius:5px;display:block}" +
+    "#kf-preview .kfp-2d{background:#fff}#kf-preview .kfp-3d{background:#2a3340}" +
+    "#kf-preview img.loading{background-image:linear-gradient(90deg,#2a3340,#34404f,#2a3340);background-size:200% 100%;animation:kfpl 1s linear infinite}" +
+    "@keyframes kfpl{to{background-position:-200% 0}}";
   document.head.appendChild(st);
 }
 
@@ -88,6 +96,7 @@ function _kfHide(){
   // restore the host dialog's clipping we temporarily disabled
   if (_kfDlg){ _kfDlg.style.overflow = ""; _kfDlg = null; }
   if (_kfBox){ _kfBox.remove(); _kfBox = null; }
+  _kfPreviewHide();
   _kfInput = null;
   document.removeEventListener("pointerdown", _kfOutside, true);
 }
@@ -139,6 +148,7 @@ function _kfShow(input){
     d.textContent = m;
     if (_kfRecent().includes(m)){ d.title = "Recently used"; d.style.fontWeight = "600"; }
     d.addEventListener("mousedown", e => { e.preventDefault(); _kfPick(input, lib + m); });
+    d.addEventListener("mouseenter", () => _kfPreview(d));
     _kfBox.appendChild(d);
   }
 
@@ -188,6 +198,54 @@ function _kfMove(d){
   _kfSel = (_kfSel + d + items.length) % items.length;
   items.forEach((el, i) => el.classList.toggle("sel", i === _kfSel));
   items[_kfSel].scrollIntoView({ block: "nearest" });
+  _kfPreview(items[_kfSel]);
+}
+
+/* preview card beside the list: KiCad's own 2D footprint drawing + a 3D render of the part,
+   rendered on the Studio (tools/fp-preview-server.py) and cached */
+let _kfCard = null, _kfPrevT = 0, _kfPrevName = "";
+function _kfPreviewHide(){ clearTimeout(_kfPrevT); _kfPrevName = ""; if (_kfCard){ _kfCard.remove(); _kfCard = null; } }
+function _kfPreview(item){
+  if (!item || !_kfBox) return;
+  const name = item.textContent;
+  if (name === _kfPrevName && _kfCard) return;
+  _kfPrevName = name;
+  clearTimeout(_kfPrevT);
+  _kfPrevT = setTimeout(() => {
+    if (!_kfBox || _kfPrevName !== name) return;
+    if (!_kfCard){
+      _kfCard = document.createElement("div");
+      _kfCard.id = "kf-preview";
+      _kfCard.innerHTML = '<div class="kfp-name"></div><div class="kfp-row"><figure><img class="kfp-2d" alt=""><figcaption>Footprint</figcaption></figure>' +
+        '<figure><img class="kfp-3d" alt=""><figcaption class="kfp-3dcap">3D</figcaption></figure></div>';
+    }
+    if (_kfCard.parentNode !== _kfBox.parentNode) _kfBox.parentNode.appendChild(_kfCard);
+    _kfCard.querySelector(".kfp-name").textContent = name;
+    const cap = _kfCard.querySelector(".kfp-3dcap");
+    for (const [cls, kind] of [["kfp-2d", "svg"], ["kfp-3d", "3d"]]){
+      const img = _kfCard.querySelector("." + cls);
+      img.removeAttribute("src"); img.classList.add("loading");
+      const url = "/api/fp-preview/" + kind + "?name=" + encodeURIComponent(name);
+      fetch(url).then(r => {
+        if (!r.ok) throw new Error(r.status === 503 ? "preview service off" : "no preview");
+        if (kind === "3d"){
+          const m = r.headers.get("X-Model");
+          cap.textContent = m === "ok" ? "3D" : m === "missing" ? "3D (no body model in KiCad library)" : "3D (footprint has no model)";
+        }
+        return r.blob();
+      }).then(b => {
+        if (_kfPrevName !== name || !_kfCard) return;
+        img.src = URL.createObjectURL(b); img.classList.remove("loading");
+      }).catch(e => { if (_kfPrevName === name){ img.classList.remove("loading"); img.alt = e.message; if (kind === "3d") cap.textContent = e.message; } });
+    }
+    // place to the right of the list (left if no room), aligned with its top
+    const br = _kfBox.getBoundingClientRect(), cw = 470;
+    const left = br.right + cw + 8 < window.innerWidth ? br.right + 6 : Math.max(4, br.left - cw - 6);
+    const top = Math.max(4, Math.min(br.top, window.innerHeight - 290));
+    const host = _kfCard.parentNode, hr = host.tagName === "DIALOG" ? host.getBoundingClientRect() : { left: 0, top: 0 };
+    _kfCard.style.position = host.tagName === "DIALOG" ? "absolute" : "fixed";
+    _kfCard.style.left = (left - hr.left) + "px"; _kfCard.style.top = (top - hr.top) + "px";
+  }, 140);
 }
 
 /* called once at startup (replaces the old no-op UI.wireFpSearch) */
