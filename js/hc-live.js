@@ -284,6 +284,7 @@ const HCLive = {
             return { num: p.num, name: p.name || undefined, net: HCLive.netName(p.netId), x: pos && Math.round(pos.x), y: pos && Math.round(pos.y) }; }),
         })),
         nets: State.nets.map(n => n.name),
+        netColors: State.nets.map(n => ({name:n.name, color:n.color, protected:!!n.protected})),
         traces: State.traces.map(t => ({ id: t.id, side: t.side, net: HCLive.netName(t.netId), n: t.points.length, mod: !!t.mod })),
         vias: State.vias.map(v => ({ id: v.id, x: Math.round(v.x), y: Math.round(v.y), net: HCLive.netName(v.netId), kind: v.kind })),
         notes: (State.notes || []).map(n => ({ id: n.id, text: n.text })),
@@ -291,6 +292,10 @@ const HCLive = {
         pours: (State.hcPours || []).map(p => ({ id: p.id, side: p.side, net: HCLive.netName(p.netId), anchors: p.pts.length })),
         selection: UI.sel ? (UI.sel.comp ? { comp: UI.sel.comp.ref, pin: UI.sel.pinIdx != null ? UI.sel.comp.pins[UI.sel.pinIdx]?.num : undefined } : { type: UI.sel.type }) : null,
       };
+    },
+    shuffle_net_colors(o){
+      if (activeBoard()?.id !== o.boardId) throw new Error("board changed");
+      return { recolored: shuffleNetColors() };
     },
     footprints(o){
       const q = String(o.q || "").toLowerCase();
@@ -571,6 +576,14 @@ const HCLive = {
 
   /* ---------- UI: section at the top of the Live (multiplayer) dialog ---------- */
   injectUI(){
+    const shuffle = document.getElementById("btn-shuffle-net-colors");
+    if (shuffle) shuffle.onclick = () => {
+      if (mpDenied("editNets", "shuffle net colors") || !State.nets.some(n=>!n.protected && !PROTECTED_NET_NAMES.includes(n.name.toUpperCase()))) return;
+      pushUndo("Shuffle net colors");
+      const n=shuffleNetColors();
+      UI.refreshNets(); markDirty(); requestRender();
+      UI.toast(`Recolored ${n} nets; wiring unchanged.`);
+    };
     const css = document.createElement("style");
     css.textContent = `#btn-mp.hclive-on{ box-shadow: inset 0 -3px 0 #ff3df2; }
       .hclive-box{ border:1px solid #ff3df2; border-radius:6px; padding:8px; margin:6px 0 10px; }

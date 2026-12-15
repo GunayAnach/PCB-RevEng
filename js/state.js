@@ -2,9 +2,14 @@
 "use strict";
 
 const NET_COLORS = [
-  "#ffd24d","#4dd2ff","#ff7eb6","#8aff80","#ffa94d","#b78aff",
-  "#5dffd2","#ff6e6e","#9ecbff","#e0ff4d","#ff9ecb","#7ee787",
-  "#ffc6ff","#74c0fc","#ffd8a8","#a9e34b","#f783ac","#66d9e8"
+  "#ffd24d","#4dd2ff","#ff71ad","#7aef64","#ff9638","#b78aff",
+  "#41eed0","#ff555d","#728cff","#d6ec48","#e868f5","#30b78b",
+  "#ffe1a3","#288bce","#e53380","#a3f09b","#d56b26","#8c57dd",
+  "#a6fafa","#ff9b91","#abc1ff","#aab635","#b449b4","#5ddaa8",
+  "#d3a22d","#8adffd","#ffb6d4","#409937","#ffbc79","#d0b4ff",
+  "#1faeb0","#c63849","#5162c0","#f0ff9c","#f6b1ff","#21825d",
+  "#fff06c","#205e9f","#af3c68","#b9e36c","#ad4a1f","#b292ce",
+  "#73bfc0","#e3775e","#829ad0","#81952f","#803ea0","#8adccb"
 ];
 
 const SIDE_COLORS = { front:"#ff4d4d", back:"#4d7dff", xray:"#9aa3ad" };
@@ -177,9 +182,33 @@ const PROTECTED_COLORS = { GND:"#000000", AGND:"#1a1a1a", DGND:"#333333",
                            VCC:"#ff2b2b", VDD:"#ff4d4d", VSS:"#000000", VEE:"#3a3a3a",
                            "+3V3":"#ff6e2b", "+5V":"#ff2b2b", "+12V":"#ff5da0", "-12V":"#b04dff", VBAT:"#ff8a3b" };
 
-/* rolling palette index so auto-net colours don't repeat unpredictably after
-   merges/prunes shrink State.nets (session-local; each net persists its colour) */
-let _netColorIdx = 0;
+function nextNetColor(used, start=0){
+  for (let i=0; i<NET_COLORS.length; i++){
+    const color=NET_COLORS[(start+i)%NET_COLORS.length];
+    if (!used.has(color)) return color;
+  }
+  // Overflow stays unique, too. Walk a bright RGB cube with a coprime stride.
+  for (let i=0; i<192**3; i++){
+    const n=(i*15485863)%192**3;
+    const rgb=[n%192, Math.floor(n/192)%192, Math.floor(n/192**2)];
+    const color="#"+rgb.map(v=>(v+64).toString(16).padStart(2,"0")).join("");
+    if (!used.has(color)) return color;
+  }
+  throw new Error("No spare net colors");
+}
+
+function shuffleNetColors(){
+  const fixed = n => n.protected || PROTECTED_NET_NAMES.includes(n.name.toUpperCase());
+  const nets = State.nets.filter(n=>!fixed(n));
+  if (!nets.length) return 0;
+  const used = new Set(State.nets.filter(fixed).map(n=>n.color?.toLowerCase()));
+  const start=(NET_COLORS.indexOf(nets[0].color)+13)%NET_COLORS.length;
+  for (const net of nets){
+    net.color=nextNetColor(used,start);
+    used.add(net.color);
+  }
+  return nets.length;
+}
 
 function createNet(name){
   const id = nextId();
@@ -188,7 +217,7 @@ function createNet(name){
   const prot = PROTECTED_NET_NAMES.includes(name.toUpperCase());
   if (prot) name = name.toUpperCase();
   const color = prot ? (PROTECTED_COLORS[name] || "#66d96f")
-                     : NET_COLORS[(_netColorIdx++) % NET_COLORS.length];
+                     : nextNetColor(new Set(State.nets.map(n=>n.color?.toLowerCase())));
   const net = { id, name, color, auto, protected: prot };
   State.nets.push(net);
   return net;
