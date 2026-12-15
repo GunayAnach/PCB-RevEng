@@ -34,6 +34,7 @@ function autosaveTick(){
   // a multiplayer guest without save/export rights doesn't persist the session board
   if (typeof mpAutosaveBlocked === "function" && mpAutosaveBlocked()) return;
   if (typeof Tools !== "undefined" && Tools.drag) return; // interaction in progress
+  if (allOf("layers").some(l => l._awaitingPixels)){ updateSaveStatus(); return; }
   Autosave.dirty = false;
   Autosave.saving = true;
   updateSaveStatus(true);
@@ -42,15 +43,20 @@ function autosaveTick(){
   const idle = window.requestIdleCallback
     ? ((fn)=>window.requestIdleCallback(fn, { timeout: 2000 }))
     : ((fn)=>setTimeout(()=>fn({timeRemaining:()=>5}),0));
-  idle(async () => {
+  Autosave.pendingWrite = new Promise(resolve => idle(async () => {
+    // A remote crop can arrive between queueing this write and entering idle.
+    if (allOf("layers").some(l => l._awaitingPixels)){
+      Autosave.dirty = true; Autosave.saving = false; updateSaveStatus(); resolve(false); return;
+    }
     try {
-      const full = serializeProject();   // one serialize feeds the session AND the project mirror
-      await storePut("autosave", serializeLight(full));
-      await storePut("autosave_undo", JSON.stringify({ stack: Undo.stack, redo: Undo.redo }));
-      // clear imagesDirty only AFTER the image write succeeds, so a failure re-tries it
-      if (Autosave.imagesDirty){ await storePut("autosave_imgs", serializeImages()); Autosave.imagesDirty = false; }
-      Autosave.lastSaved = Date.now();
-      await storePut("autosave_meta", JSON.stringify({ savedAt: Autosave.lastSaved }));
+      const full = serializeProject();
+      const savedAt = Date.now();
+      // Publish one checkpoint: interrupted saves must not pair a new crop's
+      // transform with the previous bitmap. OPFS publishes on close; IDB is transactional.
+      const undo = JSON.stringify({ stack: Undo.stack, redo: Undo.redo });
+      await storePut("autosave_bundle", `{"project":${full},"undo":${undo},"savedAt":${savedAt},"activeLayerId":${JSON.stringify(UI.activeLayerId ?? null)}}`);
+      Autosave.lastSaved = savedAt;
+      Autosave.error = false;
       // mirror the board into its OPFS project: the ACTIVE project when one is open (so
       // it stays current without a manual 💾 Save), else the special Autosave slot
       if (typeof projAutosaveMirror === "function"){
@@ -60,10 +66,13 @@ function autosaveTick(){
       // quota / write error — the change is NOT saved, so keep it pending for the next tick
       // (we optimistically cleared dirty above; put it back so we don't report a false save)
       Autosave.dirty = true;
+      Autosave.error = true;
     }
     Autosave.saving = false;
     updateSaveStatus();
-  });
+    resolve(!Autosave.error);
+  }));
+  return Autosave.pendingWrite;
 }
 
 /* ---------- storage backend: OPFS files, IndexedDB fallback ---------- */
@@ -71,7 +80,7 @@ function autosaveTick(){
    navigator.storage.getDirectory but every call throws ("files unsafe for
    access"). autosaveInit probes it once and flips this off when it's dead. */
 let AS_OPFS = !!(navigator.storage && navigator.storage.getDirectory);
-const AS_KEYS = ["autosave", "autosave_undo", "autosave_imgs", "autosave_meta"];
+const AS_KEYS = ["autosave", "autosave_undo", "autosave_imgs", "autosave_meta", "autosave_bundle"];
 
 async function asDir(){
   if (Autosave._dir) return Autosave._dir;
@@ -204,25 +213,8 @@ function loadDefaultProject(overlay, ltext){
     });
   });
 }
-/* heavy image data changed (layer added/removed/edited) — re-save images once */
-function markImagesDirty(){ Autosave.imagesDirty = true; Autosave.dirty = true; }
-
-/* lightweight project JSON WITHOUT the base64 images (the slow part).
-   Images are stored separately and only when they actually change, so the
-   2.5 s autosave no longer re-encodes megabytes every tick. Pass an already
-   serialized full-project string to avoid serializing twice. */
-function serializeLight(fullText){
-  const full = JSON.parse(fullText || serializeProject());
-  full.activeLayerId = UI.activeLayerId;   // remember the selected layer across page reloads
-  const strip = ls => (ls || []).map(l => { const { dataURL, ...rest } = l; return rest; });
-  full.layers = strip(full.layers);                       // legacy flat form
-  for (const b of (full.boards || [])) b.layers = strip(b.layers);   // v2 multi-page form
-  return JSON.stringify(full);
-}
-function serializeImages(){
-  // hosted (URL) layers keep no bytes — only their link (persisted in the light project)
-  return JSON.stringify(allOf("layers").map(l => ({ id: l.id, dataURL: l.url ? "" : l.dataURL })));
-}
+/* A pixel edit and its transform belong to the same checkpoint. */
+function markImagesDirty(){ markDirty(); }
 
 function relTime(ts){
   if (!ts) return "never";
@@ -240,6 +232,10 @@ function updateSaveStatus(saving){
   if (!el) return;
   el.classList.toggle("saving", !!saving);
   if (saving){ el.textContent = "saving…"; return; }
+  if (allOf("layers").some(l => l._awaitingPixels)){
+    el.textContent = "waiting for photos · previous autosave kept"; return;
+  }
+  if (Autosave.error){ el.textContent = "autosave failed · retrying"; return; }
   if (Autosave.interval === 0){
     el.textContent = Autosave.lastSaved ? ("autosave off · saved " + relTime(Autosave.lastSaved)) : "autosave off";
     return;
@@ -276,17 +272,21 @@ async function autosaveInit(){
   }
   // restore a previous session (merge light project + stored images + undo timeline)
   try {
-    const light = await storeGet("autosave");
+    const light = (await storeGet("autosave_bundle")) || await storeGet("autosave");
     if (light){
       if (overlay) overlay.classList.add("show");
-      const meta = await storeGet("autosave_meta");
-      if (meta){ try { Autosave.lastSaved = JSON.parse(meta).savedAt; } catch(e){} }
+      const saved = JSON.parse(light);
+      const bundled = saved.project?.app === "pcb-reveng";
+      const oldJSON = async (key) => { try { return JSON.parse(await storeGet(key)); } catch(e){ return null; } };
+      const meta = bundled ? saved : await oldJSON("autosave_meta");
+      if (meta) Autosave.lastSaved = meta.savedAt;
       if (ltext && Autosave.lastSaved) ltext.textContent = "Wait, loading saved session… (saved " + relTime(Autosave.lastSaved) + ")";
-      const imgs = await storeGet("autosave_imgs");
-      const undoData = await storeGet("autosave_undo");
-      const proj = JSON.parse(light);
-      if (imgs){
-        const map = new Map(JSON.parse(imgs).map(i => [i.id, i.dataURL]));
+      const imgs = bundled ? null : await oldJSON("autosave_imgs");
+      const undoData = bundled ? saved.undo : await oldJSON("autosave_undo");
+      const proj = bundled ? saved.project : saved;
+      if (bundled) proj.activeLayerId = saved.activeLayerId;
+      if (Array.isArray(imgs)){
+        const map = new Map(imgs.map(i => [i.id, i.dataURL]));
         for (const l of (proj.layers || [])) l.dataURL = map.get(l.id) || l.dataURL || "";
         for (const b of (proj.boards || []))
           for (const l of (b.layers || [])) l.dataURL = map.get(l.id) || l.dataURL || "";
@@ -296,7 +296,7 @@ async function autosaveInit(){
         // restore the undo/redo timeline (loadProject clears it)
         if (undoData){
           try {
-            const u = JSON.parse(undoData);
+            const u = undoData;
             if (Array.isArray(u.stack)) Undo.stack = u.stack;
             if (Array.isArray(u.redo)) Undo.redo = u.redo;
             // the restored snapshots reference last session's image-vault ids; keep this

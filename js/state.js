@@ -361,8 +361,16 @@ try { Undo.max = Math.max(5, Math.min(200, parseInt(localStorage.getItem("pcbrev
 const _imgVault = new Map();   // imgId -> {img, dataURL, tiles}
 let _imgVaultSeq = 1;
 function commitLayerImage(l){   // call AFTER assigning the new img/dataURL/tiles
+  // A bake produces a new real bitmap, no longer the old shared stand-in.
+  l.imgW = l.imgH = null;
+  l.imageRev = globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  if (typeof mpConnected === "function" && mpConnected() && !MP.isHost) l._mpOwn = true;
+  return rememberLayerImage(l);
+}
+function rememberLayerImage(l){
   l.imgId = _imgVaultSeq++;
   _imgVault.set(l.imgId, { img:l.img, dataURL:l.dataURL, tiles:l.tiles || null });
+  return l.imgId;
 }
 /* The undo timeline outlives the vault: it is PERSISTED (OPFS autosave restores it on
    reload) while the vault is runtime-only and reset by loadProject/resetProject. A
@@ -385,7 +393,7 @@ function reserveImgIds(entries){
   return _imgVaultSeq;
 }
 function ensureLayerImgId(l){   // lazily register a layer's current pixels (first snapshot)
-  if (l.imgId == null || !_imgVault.has(l.imgId)) commitLayerImage(l);
+  if (l.imgId == null || !_imgVault.has(l.imgId)) rememberLayerImage(l);
   return l.imgId;
 }
 
@@ -397,7 +405,8 @@ function _layerMeta(l){
     // hosted/uploaded state too, not just the bitmap (else a reload re-fetches
     // the new URL over the undone image)
     url:l.url || null,
-    warp:l.warp || null, imgId: ensureLayerImgId(l)
+    warp:l.warp || null, imgId: ensureLayerImgId(l), imageRev:l.imageRev || null,
+    imgW:l.imgW || null, imgH:l.imgH || null,
   };
 }
 
@@ -504,6 +513,9 @@ function applySnapshot(json){
       let l = liveLayers.get(m.id);
       if (!l) l = { img: null, dataURL: "", tiles: null };
       else liveLayers.delete(m.id);
+      // After reload, older pixels may not be in the runtime vault. Keep the
+      // current layer as a unit rather than putting the old transform on new pixels.
+      if (m.imgId != null && !_imgVault.has(m.imgId) && (l.img || l.dataURL || l.url)) return l;
       Object.assign(l, m);
       // swap the bitmap back to the version this snapshot captured (undo of crop/deskew)
       if (m.imgId != null && _imgVault.has(m.imgId)){
@@ -756,7 +768,7 @@ function _serializeLayer(l){
     // hosted (URL) layers persist only their link, never the bytes; uploaded layers
     // persist their dataURL as before
     id:l.id, name:l.name, side:l.side,
-    dataURL: l.url ? "" : l.dataURL, url: l.url || null,
+    dataURL: l.url ? "" : l.dataURL, url: l.url || null, imageRev: l.imageRev || null,
     visible:l.visible,
     opacity:l.opacity, tx:l.tx, ty:l.ty, scale:l.scale, rot:l.rot,
     mirror:l.mirror, locked:l.locked, warp:l.warp || null,

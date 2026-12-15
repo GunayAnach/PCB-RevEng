@@ -388,7 +388,7 @@ function mpOnMsg(peer, raw){
         if (!peer._imgOk) break;   // declined: neither applied nor relayed
         mpBroadcast(m, peer);
       }
-      mpApplyImage(m.layerId, m.data, m.w, m.h);
+      mpApplyImage(m.layerId, m.data, m.w, m.h, m.rev, m.full);
       break;
     case "imgreq":
       // a peer wants image layers. The HOST re-offers everything; a guest only
@@ -530,7 +530,8 @@ function mpApplyCore(coreStr){
   const curBoardId = activeBoard().id;
   const adoptLayer = (m) => {
     const ex = old.get(m.id);
-    if (ex){
+    const same = ex && (ex.imageRev || null) === (m.imageRev || null) && (ex.url || null) === (m.url || null);
+    if (same){
       const img = ex.img, dataURL = ex.dataURL, tiles = ex.tiles;
       Object.assign(ex, m);
       ex.img = img; ex.dataURL = dataURL; ex.tiles = tiles;
@@ -538,7 +539,9 @@ function mpApplyCore(coreStr){
     }
     // visible/opacity aren't in the core (per-user view state) — give the fresh
     // layer sane view defaults instead of undefined (= invisible, NaN alpha)
-    const l = { visible: false, opacity: 1, ...m, img: null, dataURL: "" };
+    const l = { visible: ex?.visible ?? false, opacity: ex?.opacity ?? 1, ...m, img: null, dataURL: "",
+      _awaitingPixels: !m.url && !!(ex?.img || ex?.dataURL || ex?._awaitingPixels) };
+    const key = JSON.stringify([m.id, m.imageRev || null]);
     if (m.url){
       const attempt = (useCors) => {
         const img = new Image();
@@ -548,10 +551,10 @@ function mpApplyCore(coreStr){
         img.src = m.url;
       };
       attempt(true);
-    } else if (MP._pendingImgs.has(m.id)){
-      const p = MP._pendingImgs.get(m.id);
-      MP._pendingImgs.delete(m.id);
-      setTimeout(() => mpApplyImage(m.id, p.data, p.w, p.h), 0);
+    } else if (MP._pendingImgs.has(key)){
+      const p = MP._pendingImgs.get(key);
+      MP._pendingImgs.delete(key);
+      setTimeout(() => mpApplyImage(m.id, p.data, p.w, p.h, p.rev, p.full, false), 0);
     }
     return l;
   };
@@ -638,14 +641,16 @@ function mpSyncImages(){
   for (const l of allOf("layers")){
     if (guest && !l._mpOwn) continue;
     if (l.url || !l.dataURL) continue;   // hosted layers travel as links in the core
-    const sig = mpImgSig(l.dataURL);
+    const rev = l.imageRev || null;
+    const sig = rev ? `${rev}:${mpImgSig(l.dataURL)}` : mpImgSig(l.dataURL);
     if (MP._imgSig.get(l.id) === sig) continue;
     MP._imgSig.set(l.id, sig);
     mpShrinkImage(l).then(r => {
+      if (getLayer(l.id) !== l || (l.imageRev || null) !== rev || MP._imgSig.get(l.id) !== sig) return;
       if (r){
         // w/h = the LOGICAL pixel size the bytes stand in for — the receiver stretches
         // the (possibly downscaled) bitmap back so scale/warp math keeps working
-        mpBroadcast({ t: "img", from: MP.id, layerId: l.id, data: r.data, w: r.w, h: r.h });
+        mpBroadcast({ t: "img", from: MP.id, layerId: l.id, data: r.data, w: r.w, h: r.h, rev, full:r.full });
         const mb = (r.data.length / 1048576).toFixed(1);
         if (typeof UI !== "undefined") UI.toast(`Multiplayer: sending image “${l.name}” (${mb} MB)`);
       }
@@ -666,6 +671,9 @@ async function mpShrinkImage(l){
   // l.img always holds the LOGICAL pixel size (downscaled stand-ins are stretched
   // back on load/receive), which is what the layer's scale/warp math assumes
   const lw = l.img.width, lh = l.img.height;
+  // Keep edited pixels lossless across devices when they fit the transport.
+  if (l.imageRev && !l.imgW && l.dataURL.length <= 24 * 1024 * 1024)
+    return {data:l.dataURL, w:lw, h:lh, full:true};
   const worldScale = l.scale || 1;
   // the image's actual resolution in image-px per board-mm; the cap is the user's
   // explicit value, or (auto) HALF the actual resolution — never below 20 px/mm.
@@ -680,13 +688,19 @@ async function mpShrinkImage(l){
   const cv = document.createElement("canvas");
   cv.width = w; cv.height = h;
   cv.getContext("2d").drawImage(l.img, 0, 0, w, h);
-  return { data: cv.toDataURL("image/jpeg", 0.82), w: lw, h: lh };
+  return { data: cv.toDataURL(/^data:image\/png/i.test(l.dataURL) ? "image/png" : "image/jpeg", 0.82), w: lw, h: lh };
 }
 
-function mpApplyImage(layerId, data, w, h){
+function mpApplyImage(layerId, data, w, h, rev, full, queue=true){
   if (!data) return;   // empty payload — an empty img.src would load the page URL
   const l = getLayer(layerId);
-  if (!l){ MP._pendingImgs.set(layerId, { data, w, h }); return; }
+  if (!l || (l.imageRev || null) !== (rev || null)){
+    if (queue && (!l || rev)){
+      if (MP._pendingImgs.size >= 12) MP._pendingImgs.delete(MP._pendingImgs.keys().next().value);
+      MP._pendingImgs.set(JSON.stringify([layerId, rev || null]), { data, w, h, rev, full });
+    }
+    return;
+  }
   if (l.url) return;   // hosted layer loads from its link — ignore stale bytes
   // NEVER downgrade a locally held ORIGINAL with a peer's recompressed copy: shared
   // images are downscaled stand-ins (marked by imgW), and on session start / imgreq
@@ -697,28 +711,30 @@ function mpApplyImage(layerId, data, w, h){
   // bitmap is still decoding (l.img null), and requiring it opened a race window where
   // a peer's copy could overwrite the original dataURL before the decode finished.
   if (l.dataURL && !l.imgW) return;
-  l.dataURL = data;
-  // remember what we now hold, so our own image-sync doesn't bounce it back
-  MP._imgSig.set(layerId, mpImgSig(data));
+  const pending = {};
+  l._decodingPixels = pending;
   const img = new Image();
   img.onload = () => {
+    if (getLayer(layerId) !== l || l._decodingPixels !== pending || (l.imageRev || null) !== (rev || null)) return;
     // stretch the downscaled stand-in back to its logical pixel size — the sender's
     // scale/tx/ty (synced via the core) assume the ORIGINAL dimensions, so applying
     // the small bitmap raw drew the image at completely the wrong size
     const bmp = (typeof fitBitmapTo === "function" && w && h) ? fitBitmapTo(img, w, h) : img;
     l.img = bmp;
     // persist the logical size too, so saving this board keeps the stand-in loadable
-    if (w && h){ l.imgW = w; l.imgH = h; }
+    l.dataURL = data;
+    l._awaitingPixels = false;
+    MP._imgSig.set(layerId, rev ? `${rev}:${mpImgSig(data)}` : mpImgSig(data));
+    l.imgW = !full && w ? w : null;
+    l.imgH = !full && h ? h : null;
     l.tiles = (typeof ImageTiles !== "undefined" && ImageTiles.shouldTile(bmp)) ? ImageTiles.build(bmp) : null;
+    rememberLayerImage(l);
     if (typeof markImagesDirty === "function") markImagesDirty();
     UI.refreshLayerList();
     requestRender();
     if (typeof UI !== "undefined") UI.toast(`Multiplayer: received image “${l.name || layerId}”`);
   };
-  img.onerror = () => {   // corrupt payload — don't keep bytes we can't decode
-    l.dataURL = "";
-    MP._imgSig.delete(layerId);
-  };
+
   img.src = data;
 }
 
