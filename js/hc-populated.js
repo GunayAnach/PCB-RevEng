@@ -15,11 +15,11 @@ const HCPop = {
     // ---- board view ----
     const dc = window.drawComponent;
     if (typeof dc === "function"){
+      // fading is done inside drawComponent (view/draw.js multiplies its alpha by 0.3 for DNP);
+      // here we only add the red cross on top
       window.drawComponent = function(ctx, c){
-        if (!c || !c.dnp) return dc.apply(this, arguments);
-        ctx.save(); ctx.globalAlpha *= HCPop.ALPHA;
-        let r; try { r = dc.apply(this, arguments); } finally { ctx.restore(); }
-        try { HCPop.cross(ctx, c); } catch(e){}
+        const r = dc.apply(this, arguments);
+        if (c && c.dnp) try { HCPop.cross(ctx, c); } catch(e){}
         return r;
       };
     }

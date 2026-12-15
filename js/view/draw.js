@@ -238,7 +238,7 @@ function drawComponent(ctx, c, selNet, padsOnly){
   const onFocusNet = selNet && c.pins.some(p => p.netId === selNet);
   const dim = (State.focusDim != null) ? State.focusDim : 0.16;
   // an off-net component body stays a touch brighter than its pads so it still reads
-  const compFa = ((!selNet) ? 1 : (onFocusNet ? 1 : Math.min(1, dim*1.9))) * xrayDim(c.side);
+  const compFa = ((!selNet) ? 1 : (onFocusNet ? 1 : Math.min(1, dim*1.9))) * xrayDim(c.side) * (c.dnp ? 0.3 : 1);   // DNP (not populated) parts draw faded
   const padDim = (padsOnly ? 0.45 : 1) * compFa;
   if (!padsOnly){
     // body (dashed outline = locked)
@@ -276,7 +276,7 @@ function drawComponent(ctx, c, selNet, padsOnly){
                    UI.isPinSelected(c, pi);
     // a pad on the focused net (or the hovered pad) stays full-bright even if its component is dimmed
     // a pad on the blinking net follows the flash (dim on the off phase)
-    const padA = ((selNet && st.netId === selNet && !blinkDimmed(st.netId)) || isHoverPad) ? (padsOnly?0.45:1) : padDim;
+    const padA = ((selNet && st.netId === selNet && !blinkDimmed(st.netId)) || isHoverPad) ? (padsOnly?0.45:1) * (c.dnp ? 0.3 : 1) : padDim;
     if (hl){
       ctx.fillStyle="#fff"; ctx.globalAlpha=.5;
       ctx.beginPath(); ctx.arc(x,y,Math.max(w,h)/2+4/View.zoom,0,Math.PI*2); ctx.fill();
