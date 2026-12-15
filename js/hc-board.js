@@ -241,7 +241,7 @@ const HCBoard = {
     try {
       HCBoard.status("Filling copper area from the " + side + " photo…");
       const shot = HCBoard.worldShot(side, 2400);
-      const tol = +(document.getElementById("hcb-pour-tol") || {}).value || 14;
+      const tol = +(document.getElementById("hcb-pour-tol") || {}).value || 24;
       const outl = HCBoard.outlinePoly();
       if (outl && !HCBoard.inside(outl, w.x, w.y)) throw new Error("that point is outside the board border");
       const clip = outl ? outl.map(p => [Math.round((p.x - shot.x0) * shot.s), Math.round((p.y - shot.y0) * shot.s)]) : null;
@@ -438,7 +438,7 @@ const HCBoard = {
     pt.innerHTML = `<div style="font-weight:600;margin-top:4px">Copper pours (ground / antenna)</div>
       <div class="row"><label class="muted">Side <select id="hcb-pour-side"><option value="front">Front</option><option value="back">Back</option></select></label>
       <label class="muted">Net <input id="hcb-pour-net" value="GND" style="width:6em"></label>
-      <label class="muted">Fill tol <input id="hcb-pour-tol" type="number" value="14" min="2" max="60" style="width:3.5em"></label></div>
+      <label class="muted">Fill tol <input id="hcb-pour-tol" type="number" value="24" min="2" max="60" style="width:3.5em"></label></div>
       <div class="row"><button type="button" id="hcb-pour-fill">🪣 Fill from photo</button><button type="button" id="hcb-pour-join">Join pads &amp; vias inside</button><button type="button" id="hcb-pour-done">Done</button></div>`;
     s4.append(pt, HCBoard.toolbar("pour"));
     const pl = document.createElement("div"); pl.id = "hcb-pours"; s4.append(pl);
