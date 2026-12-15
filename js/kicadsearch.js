@@ -105,7 +105,11 @@ function _kfShow(input){
   const raw = input.value.trim();
   const colon = raw.lastIndexOf(":");
   const lib = colon >= 0 ? raw.slice(0, colon + 1) : "";
-  const matches = kfSearch(colon >= 0 ? raw.slice(colon + 1) : raw, 25);
+  const q = colon >= 0 ? raw.slice(colon + 1) : raw;
+  // empty field → recently used footprints; otherwise recent matches first, then the rest
+  const rec = _kfRecent();
+  const hits = q ? kfSearch(q, 40) : rec.slice();
+  const matches = [...hits.filter(m => rec.includes(m)), ...hits.filter(m => !rec.includes(m))].slice(0, 25);
   if (!matches.length){ _kfHide(); return; }
   _kfStyle();
   if (!_kfBox){
@@ -128,17 +132,13 @@ function _kfShow(input){
   // fill items first so we can measure the box height for flip-up placement
   _kfBox.style.width = Math.max(input.getBoundingClientRect().width, 240) + "px";
   _kfBox.innerHTML = "";
+  _kfSel = -1;
   for (const m of matches){
     const d = document.createElement("div");
     d.className = "kf-item";
     d.textContent = m;
-    d.addEventListener("mousedown", e => {
-      e.preventDefault();
-      input.value = lib + m;
-      input.dispatchEvent(new Event("input", { bubbles:true }));
-      input.dispatchEvent(new Event("change", { bubbles:true }));
-      _kfHide();
-    });
+    if (_kfRecent().includes(m)){ d.title = "Recently used"; d.style.fontWeight = "600"; }
+    d.addEventListener("mousedown", e => { e.preventDefault(); _kfPick(input, lib + m); });
     _kfBox.appendChild(d);
   }
 
@@ -159,10 +159,56 @@ function _kfShow(input){
   }
 }
 
+/* keyboard: ↓/↑ move through the list, Enter (or Tab) picks the highlighted footprint,
+   Esc closes. Picked names are remembered (most recent first) and offered again. */
+let _kfSel = -1;
+const KF_RECENT_KEY = "pcbreveng.kicadRecent";
+function _kfRecent(){ try { return JSON.parse(localStorage.getItem(KF_RECENT_KEY) || "[]"); } catch(e){ return []; } }
+function _kfRemember(name){
+  const bare = name.slice(name.lastIndexOf(":") + 1);
+  const r = [bare, ..._kfRecent().filter(x => x !== bare)].slice(0, 12);
+  try { localStorage.setItem(KF_RECENT_KEY, JSON.stringify(r)); } catch(e){}
+}
+function _kfPick(input, value){
+  _kfHide();
+  input.value = value;
+  _kfRemember(value);
+  _kfPicking = true;
+  try {
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+    input.dispatchEvent(new Event("change", { bubbles:true }));
+  } finally { _kfPicking = false; }
+  _kfHide();
+}
+let _kfPicking = false;
+function _kfMove(d){
+  if (!_kfBox) return;
+  const items = _kfBox.querySelectorAll(".kf-item");
+  if (!items.length) return;
+  _kfSel = (_kfSel + d + items.length) % items.length;
+  items.forEach((el, i) => el.classList.toggle("sel", i === _kfSel));
+  items[_kfSel].scrollIntoView({ block: "nearest" });
+}
+
 /* called once at startup (replaces the old no-op UI.wireFpSearch) */
 UI.wireFpSearch = () => {
   loadKicadFootprints();
-  document.addEventListener("input", e => { if (_kfIsTarget(e.target)) _kfShow(e.target); }, true);
-  document.addEventListener("focusin", e => { if (_kfIsTarget(e.target) && e.target.value.trim()) _kfShow(e.target); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && _kfBox) _kfHide(); }, true);
+  document.addEventListener("input", e => { if (!_kfPicking && _kfIsTarget(e.target)) _kfShow(e.target); }, true);
+  document.addEventListener("focusin", e => { if (_kfIsTarget(e.target)) _kfShow(e.target); });
+  document.addEventListener("keydown", e => {
+    if (!_kfIsTarget(e.target)) { if (e.key === "Escape" && _kfBox) _kfHide(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+      if (!_kfBox) _kfShow(e.target);
+      if (_kfBox){ e.preventDefault(); e.stopPropagation(); _kfMove(e.key === "ArrowDown" ? 1 : -1); }
+    } else if ((e.key === "Enter" || e.key === "Tab") && _kfBox && _kfSel >= 0){
+      e.preventDefault(); e.stopPropagation();
+      const item = _kfBox.querySelectorAll(".kf-item")[_kfSel];
+      const raw = e.target.value.trim(), colon = raw.lastIndexOf(":");
+      _kfPick(e.target, (colon >= 0 ? raw.slice(0, colon + 1) : "") + item.textContent);
+    } else if (e.key === "Enter" && e.target.value.trim()){
+      _kfRemember(e.target.value.trim()); _kfHide();
+    } else if (e.key === "Escape" && _kfBox){
+      e.preventDefault(); e.stopPropagation(); _kfHide();
+    }
+  }, true);
 };
