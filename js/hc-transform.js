@@ -3,10 +3,10 @@
      • 4 corners  — drag freely (perspective / skew); Shift = scale proportionally from
                     the opposite corner
      • 4 edge mids — drag the whole edge (stretch / skew that side)
-     • centre      — move the whole photo
+     • interior    — drag anywhere inside the frame to move the whole photo
    Click a handle, then arrow keys nudge it 1 screen px (Shift = 10). Live preview while
-   dragging; Enter / Apply bakes it into the layer's pixels (perspective-correct, done on
-   the server), Esc / Cancel puts everything back. Ctrl+Z undoes an applied transform.
+   dragging; Enter / Apply saves placement (and only changed shapes bake new pixels).
+   Esc / Cancel puts everything back. Ctrl+Z undoes an applied transform.
    Use it to line photo features up with vias, pads or components already on the board. */
 "use strict";
 const HCXf = {
@@ -17,6 +17,11 @@ const HCXf = {
   toWorld(l, x, y){ const L = layerLinear(l), u = x - l.img.width / 2, v = y - l.img.height / 2;
     return { x: l.tx + L.a * u + L.c * v, y: l.ty + L.b * u + L.d * v }; },
   H(){ const s = HCXf.s; return solveHomography(s.src, s.dst); },
+  translation(s){
+    const dx = s.dst[0].x - s.original[0].x, dy = s.dst[0].y - s.original[0].y;
+    return s.dst.every((p, i) => Math.abs(p.x - s.original[i].x - dx) < 1e-7 &&
+      Math.abs(p.y - s.original[i].y - dy) < 1e-7) ? {dx, dy} : null;
+  },
   valid(s){
     return State.layers.includes(s.layer) && s.layer.img === s.image && !s.layer.locked &&
       !mpRightBlocked("layerTools") && !View.split &&
@@ -70,7 +75,7 @@ const HCXf = {
     }
     HCXf.s = { layer: l, image: l.img, w, h, src, original, dst: original.map(p => ({...p})), sel: null, drag: null, prev: null, dirty: false };
     HCXf.ui(true); HCXf.render();
-    UI.toast("Transform: drag corners / edges / centre of “" + l.name + "”. Enter applies, Esc cancels.");
+    UI.toast("Transform: drag inside the photo to move it, or use the handles to reshape it.");
   },
   cancel(){ HCXf.s = null; HCXf.ui(false); requestRender(); },
   reset(){ const s = HCXf.s; if (!s || s.busy) return; s.dst = s.original.map(p => ({...p})); s.prev = null; s.dirty = false; requestRender(); },
@@ -79,8 +84,16 @@ const HCXf = {
     const s = HCXf.s; if (!s || s.busy || s.drag) return;
     if (!HCXf.valid(s)){ HCXf.cancel(); UI.toast("Photo changed — reopen Transform"); return; }
     if (s.dst.every((p, i) => p.x === s.original[i].x && p.y === s.original[i].y)){ HCXf.cancel(); return; }
-    const h = HCXf.H(); if (!h){ UI.toast("Corners are degenerate — reset and try again"); return; }
     const l = s.layer;
+    const move = HCXf.translation(s);
+    if (move){
+      pushUndo("move photo " + l.name);
+      l.tx += move.dx; l.ty += move.dy;
+      markDirty();
+      HCXf.cancel(); UI.refreshLayerList(); UI.toast("Moved “" + l.name + "”. Ctrl+Z undoes.");
+      return;
+    }
+    const h = HCXf.H(); if (!h){ UI.toast("Corners are degenerate — reset and try again"); return; }
     const xs = s.dst.map(p => p.x), ys = s.dst.map(p => p.y);
     const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
     // keep roughly the photo's own resolution (px per world unit), capped for memory
@@ -139,6 +152,7 @@ const HCXf = {
     const s = HCXf.s; if (!s) return;
     if (s.dirty){
       s.dirty = false;
+      if (HCXf.translation(s)){ s.prev = null; requestRender(); return; }
       const h = HCXf.H();
       if (h && HCXf.convex(s.dst)){
         const xs = s.dst.map(p => p.x), ys = s.dst.map(p => p.y);
@@ -185,7 +199,13 @@ const HCXf = {
     window.drawWorld = function(ctx){
       const s = HCXf.s;
       if (!s || !HCXf.valid(s)) return dw.apply(this, arguments);
-      if (!s.prev){ const r = dw.apply(this, arguments); HCXf.overlay(ctx); return r; }
+      if (!s.prev){
+        const l = s.layer, x = l.tx, y = l.ty, move = HCXf.translation(s);
+        if (move){ l.tx += move.dx; l.ty += move.dy; }
+        let result;
+        try { result = dw.apply(this, arguments); } finally { l.tx = x; l.ty = y; }
+        HCXf.overlay(ctx); return result;
+      }
       const l = s.layer, keep = { img: l.img, tiles: l.tiles, tx: l.tx, ty: l.ty, scale: l.scale, rot: l.rot, mirror: l.mirror, warp: l.warp };
       const p = s.prev;
       Object.assign(l, { img: p.c, tiles: null, tx: p.x0 + p.c.width / (2 * p.k), ty: p.y0 + p.c.height / (2 * p.k),
@@ -223,7 +243,16 @@ const HCXf = {
     const tol = 10 / View.zoom;
     let best = null;
     for (const hd of HCXf.handles()){ const d = Math.hypot(hd.x - w.x, hd.y - w.y); if (d < tol && (!best || d < best.d)) best = { ...hd, d }; }
-    return best;
+    if (best) return best;
+    const d = HCXf.s.dst;
+    let positive = false, negative = false;
+    for (let i = 0; i < 4; i++){
+      const a = d[i], b = d[(i + 1) % 4];
+      const cross = (b.x - a.x) * (w.y - a.y) - (b.y - a.y) * (w.x - a.x);
+      positive ||= cross > 0; negative ||= cross < 0;
+      if (positive && negative) return null;
+    }
+    return {kind: "move", i: -1};
   },
   moveHandle(sel, dx, dy, shift){
     const s = HCXf.s, d = (sel.base || s.dst).map(p => ({...p}));
@@ -282,7 +311,7 @@ const HCXf = {
     if (deskew && !document.getElementById("btn-hcxf")){
       const b = document.createElement("button");
       b.id = "btn-hcxf"; b.textContent = "Transform";
-      b.title = "Free transform the ACTIVE photo: drag its 4 corners (perspective/skew), edge middles (stretch a side) or centre (move). Shift-drag a corner = proportional scale. Arrow keys nudge the selected handle. Enter applies, Esc cancels.";
+      b.title = "Drag anywhere inside the active photo to move it. Corners skew; edge handles stretch. Shift-drag a corner to scale proportionally. Arrow keys nudge. Enter applies, Esc cancels.";
       b.addEventListener("click", () => HCXf.start());
       deskew.parentNode.insertBefore(b, deskew.nextSibling);
       const bar = document.createElement("div");
@@ -290,7 +319,7 @@ const HCXf = {
       bar.style.cssText = "display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:6px;margin:4px 0;border:1px solid #2ee6ff;border-radius:6px;font-size:11px";
       bar.innerHTML = '<b style="color:#2ee6ff">Transform</b><span id="hcxf-name" style="opacity:.8"></span>' +
         '<button type="button" id="hcxf-apply">Apply</button><button type="button" id="hcxf-reset">Reset</button><button type="button" id="hcxf-cancel">Cancel</button>' +
-        '<div style="width:100%;opacity:.75">Corners: perspective · edges: stretch · centre: move · Shift = proportional · arrows nudge</div>';
+        '<div style="width:100%;opacity:.75">Drag inside photo to move · corners skew · edges stretch · Shift + corner scales · arrows nudge</div>';
       const list = document.getElementById("layer-list");
       list.parentNode.insertBefore(bar, list);
       bar.querySelector("#hcxf-apply").onclick = () => HCXf.apply();
