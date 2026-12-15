@@ -19,24 +19,24 @@
 
   <!-- ======= EDITOR TABS (Visual / Schematic / BOM) ======= -->
   <div id="editor-tabs">
-    <div id="project-actions" class="tb-group" role="group" aria-label="Project commands">
+    <div id="project-actions" class="tb-group" role="group" aria-label="Project commands" title="Start, open, save, or export the current project.">
       <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="Open the project on GitHub">PCB<span>RevEng</span></a>
       <button id="btn-new" type="button" title="New project">New</button>
       <button id="btn-open" type="button" title="Open project (.pcbrev.json) or import a board — EAGLE (.brd) / GENCAD (.cad)  [Ctrl+O]">Open</button>
       <button id="btn-save" type="button" title="Save project  [Ctrl+S]">Save</button>
       <button id="btn-export" type="button" title="Export netlist / BOM / schematic  [Ctrl+E]">Export</button>
     </div>
-    <button type="button" id="tab-visual" class="ed-tab active" title="Board editor — layers, traces, components">Visual editor</button>
-    <button type="button" id="tab-schematic" class="ed-tab" title="Schematic editor — arrange the exported schematic">Schematic</button>
-    <button type="button" id="tab-bom" class="ed-tab" title="BOM editor — edit values, designators, footprints &amp; custom columns">BOM</button>
-    <button type="button" id="tab-nets" class="ed-tab" title="Nets — every net's pads, vias &amp; traces; edit net names, colours, protection &amp; pad assignments">Nets</button>
-    <button type="button" id="tab-projects" class="ed-tab" title="Projects — save &amp; load boards in browser storage (OPFS) with thumbnails and version history; upload/download .pcbrev.json files">Projects</button>
+    <button type="button" id="tab-visual" class="ed-tab active" title="Trace a physical board over its photos and place components, tracks, and vias.">Visual editor</button>
+    <button type="button" id="tab-schematic" class="ed-tab" title="Arrange and wire schematic symbols using the board's electrical connections.">Schematic</button>
+    <button type="button" id="tab-bom" class="ed-tab" title="Review and edit the parts list, including values and footprints.">BOM</button>
+    <button type="button" id="tab-nets" class="ed-tab" title="Review the pads, vias, and traces connected to each net.">Nets</button>
+    <button type="button" id="tab-projects" class="ed-tab" title="Open saved boards, manage versions, and choose where projects are backed up.">Projects</button>
     <span id="active-project" style="display:none"></span>
   </div>
 
   <!-- ======= TOP BAR ======= -->
   <header id="topbar">
-    <div class="tb-group" id="toolbar">
+    <div class="tb-group" id="toolbar" title="Choose a tool to select, place, connect, or annotate items on the board.">
       <button class="tool" data-tool="select"    title="Select / Move  [S]">&#9650;<span>Select</span></button>
       <button class="tool" data-tool="component" title="Place component  [C]">&#11034;<span>Comp</span></button>
       <button class="tool" data-tool="trace"     title="Draw trace / connect pins  [W]">&#8767;<span>Trace</span></button>
@@ -45,7 +45,7 @@
       <button class="tool" data-tool="note"      title="Sticky note — click the board to drop an annotation; its text shows on hover so it never obstructs the board">&#128221;<span>Note</span></button>
     </div>
 
-    <div class="tb-group" id="tb-view">
+    <div class="tb-group" id="tb-view" title="Choose the copper side or change how the board is displayed.">
       <label class="tb-label" for="draw-side">Draw on</label>
       <select id="draw-side" title="Active copper side for traces &amp; new components  [D cycles]">
         <option value="front">Front (F.Cu)</option>
@@ -80,7 +80,7 @@
     <!-- left: layers -->
     <aside id="left-panel">
       <details id="image-layer-section" open>
-        <summary>Image layers</summary>
+        <summary title="Load, align, crop, and manage the board photos beneath the drawing.">Image layers</summary>
         <div class="panel-title">
         <span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
           <button id="btn-measure" title="Measure a distance on the board  [M]">Measure</button>
@@ -98,14 +98,14 @@
         <div class="panel-hint">Drop PCB photos onto the canvas. Keys 1…0 switch image layers; in split view use Shift + 1…0 for the right pane.</div>
       </details>
       <section aria-label="Photo automation" style="padding:8px 0;border-bottom:1px solid #39424d">
-        <div class="panel-title">Photo automation</div>
+        <div class="panel-title" title="Work through the board outline, parts, vias, and candidate traces in order.">Photo automation</div>
         <button type="button" id="hc-photo-place">AutoPlace Parts</button>
         <button type="button" id="hc-photo-via" title="Find vias: holes that show at the same spot on the aligned front and back photos. Learns from vias you have already placed.">Detect Vias</button>
         <button type="button" id="hc-photo-trace">AutoTrace</button>
         <progress id="hc-photo-trace-progress" aria-label="AutoTrace is scanning the photos" hidden></progress>
         <p id="hc-photo-trace-status" class="panel-hint" role="status" aria-live="polite">Check that the pads sit on the photo before running AutoTrace.</p>
-        <p><label><input type="checkbox" id="hc-photo-aligned" aria-describedby="hc-photo-aligned-help"> Pads aligned to photos</label><br><small id="hc-photo-aligned-help">Check after the drawn pads line up with the real pads. This unlocks AutoTrace; it does not move or align anything.</small></p>
-        <details><summary>Trace contrast settings</summary>
+        <p><label title="Confirm the drawn pads match the photo before AutoTrace; this checkbox does not align them."><input type="checkbox" id="hc-photo-aligned" aria-describedby="hc-photo-aligned-help"> Pads aligned to photos</label><span id="hc-photo-aligned-help" hidden>Confirm the drawn pads match the photo before AutoTrace; this checkbox does not align them.</span></p>
+        <details><summary title="Tell AutoTrace whether copper looks lighter or darker than the surrounding board.">Trace contrast settings</summary>
           <label>Copper <select id="hc-photo-polarity"><option value="bright">Lighter than mask</option><option value="dark">Darker than mask</option></select></label>
           <label>Contrast threshold <input id="hc-photo-sensitivity" type="number" value="12" min="4" max="40" style="width:4em"></label>
         </details>
@@ -123,7 +123,7 @@
       <style>#hc-photo-results label{display:block;padding:2px 0;}#hc-photo-decisions{margin-top:6px;}</style>
 
 
-      <div class="panel-title">Nets <span id="net-count"></span>
+      <div class="panel-title" title="Search and highlight the electrical connections on the board.">Nets <span id="net-count"></span>
         <button id="btn-check" title="Check for pads with no net assigned">Check</button>
       </div>
       <input id="net-search" placeholder="Search nets…" autocomplete="off"
@@ -162,14 +162,14 @@
     <!-- right: inspector -->
     <aside id="right-panel">
       <div id="mp-chat" style="display:none">
-        <div class="panel-title">Session chat</div>
+        <div class="panel-title" title="Talk to room members or ask @hermes to check or edit a component.">Session chat</div>
         <div id="mp-chat-log"></div>
         <div id="mp-chat-row">
           <input id="mp-chat-in" maxlength="255" placeholder="Message… (Enter to send)" autocomplete="off">
           <button id="mp-chat-send" title="Send">➤</button>
         </div>
       </div>
-      <div class="panel-title">Inspector</div>
+      <div class="panel-title" title="Select a board item to see and edit its properties.">Inspector</div>
       <div id="inspector"><div class="panel-hint">Nothing selected.</div></div>
     </aside>
   </div>
@@ -199,7 +199,7 @@
   <!-- ======= BOM EDITOR (tab) ======= -->
   <div id="bom-pane" style="display:none">
     <div id="bom-toolbar">
-      <span class="dlg-title" style="margin:0">BOM editor <span id="bom-count" class="dlg-sub"></span></span>
+      <span class="dlg-title" style="margin:0" title="Review part values, footprints, and quantities in the bill of materials.">BOM editor <span id="bom-count" class="dlg-sub"></span></span>
       <span style="flex:1"></span>
       <button id="bom-addcol">+ Add column</button>
       <button id="bom-export">Download CSV</button>
@@ -211,7 +211,7 @@
   <!-- ======= NETS (tab) ======= -->
   <div id="nets-pane" style="display:none">
     <div id="nets-toolbar">
-      <span class="dlg-title" style="margin:0">Nets <span id="nets-count" class="dlg-sub"></span></span>
+      <span class="dlg-title" style="margin:0" title="Inspect connected pads, vias, and traces or edit net names.">Nets <span id="nets-count" class="dlg-sub"></span></span>
       <input id="nets-search" placeholder="Filter nets…">
       <span style="flex:1"></span>
       <button id="nets-expand">Expand all</button>
@@ -225,7 +225,7 @@
   <!-- ======= PROJECTS (tab) ======= -->
   <div id="projects-pane" style="display:none">
     <div id="projects-toolbar">
-      <span class="dlg-title" style="margin:0">Projects <span id="projects-count" class="dlg-sub"></span></span>
+      <span class="dlg-title" style="margin:0" title="Manage saved boards, versions, and optional local-folder autosave.">Projects <span id="projects-count" class="dlg-sub"></span></span>
       <button id="proj-saveas" title="Store the board you are editing as a new project in browser storage">＋ Save current project as new project</button>
       <button id="hc-local-pick" type="button" title="Create or link the current project and autosave a copy to a folder on this device">Autosave to local folder…</button>
       <button id="hc-local-resume" type="button" hidden>Allow folder access</button>
@@ -250,7 +250,7 @@
 
   <!-- ======= PASTEBIN SHARE / IMPORT DIALOGS ======= -->
   <dialog id="paste-share-dialog">
-    <div class="dlg-title">Project shared as a paste</div>
+    <div class="dlg-title" title="Copy the share link to let someone open this project.">Project shared as a paste</div>
     <label>Link
       <span style="display:flex;gap:6px">
         <input id="paste-share-url" readonly style="flex:1;min-width:280px">
@@ -262,7 +262,7 @@
   </dialog>
 
   <dialog id="paste-import-dialog">
-    <div class="dlg-title">Import a board from a URL</div>
+    <div class="dlg-title" title="Load a shared PCB RevEng project from a link.">Import a board from a URL</div>
     <label>URL
       <input id="paste-import-url" placeholder="https://dpaste.com/… or any URL serving the project JSON" style="min-width:340px">
     </label>
@@ -277,7 +277,7 @@
 
   <!-- ======= FOOTPRINT DIALOG ======= -->
   <dialog id="fp-dialog">
-    <div class="dlg-title">Footprint selector</div>
+    <div class="dlg-title" title="Choose a footprint and match its package and pad spacing to the board.">Footprint selector</div>
     <div class="fp-body">
       <div class="fp-left">
         <input id="fp-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search… 0603 · soic 16 · usb · sot-23-5" title="Search footprints by name, package or size. Enter picks the first result · Esc clears · Ctrl+F focuses this box">
@@ -308,7 +308,7 @@
 
   <!-- ======= QUICK-ADD POPUP (experimental) ======= -->
   <dialog id="qa-dialog">
-    <div class="dlg-title">Quick add component</div>
+    <div class="dlg-title" title="Find a part by reference, value, or footprint before placing it.">Quick add component</div>
     <div class="qa-wrap">
       <div id="qa-hist" class="qa-side" title="Your last quick-adds — click to reuse">
         <div class="qa-side-h">History <button id="qa-hist-clear" type="button" class="qa-side-clear" title="Clear the quick-add history">clear</button></div>
@@ -336,7 +336,7 @@
 
   <!-- ======= EXPORT DIALOG ======= -->
   <dialog id="export-dialog">
-    <div class="dlg-title">Export</div>
+    <div class="dlg-title" title="Generate board, schematic, netlist, or parts-list files for another tool.">Export</div>
     <label class="dlg-row">Format
       <select id="export-format">
         <option value="kicad">KiCad netlist (.net) — import in Pcbnew</option>
@@ -374,12 +374,12 @@
 
   <!-- ======= OPTIONS ======= -->
   <dialog id="options-dialog">
-    <div class="dlg-title">Options</div>
+    <div class="dlg-title" title="Configure board properties, display, snapping, autosave, and hotkeys.">Options</div>
     <div id="settings-tabs" class="dlg-tabs">
-      <button type="button" class="dlg-tab active" data-tab="board">Board</button>
-      <button type="button" class="dlg-tab" data-tab="display">Display</button>
-      <button type="button" class="dlg-tab" data-tab="input">Input &amp; snap</button>
-      <button type="button" class="dlg-tab" data-tab="general">General</button>
+      <button type="button" class="dlg-tab active" data-tab="board" title="Set the copper layer count, thickness, and other physical board properties.">Board</button>
+      <button type="button" class="dlg-tab" data-tab="display" title="Choose which parts and traces to show and how they look on the canvas.">Display</button>
+      <button type="button" class="dlg-tab" data-tab="input" title="Tune cursor snapping, zoom, and other pointer interactions.">Input &amp; snap</button>
+      <button type="button" class="dlg-tab" data-tab="general" title="Set autosave, history length, and other browser-wide preferences.">General</button>
     </div>
     <div id="settings-panel">
 
@@ -575,14 +575,14 @@
 
   <!-- ======= CHECKER ======= -->
   <dialog id="checker-dialog">
-    <div class="dlg-title">Design check</div>
+    <div class="dlg-title" title="Find unconnected pads and jump to the flagged item.">Design check</div>
     <div id="checker-list"></div>
     <div class="dlg-buttons"><button id="checker-close" class="primary">Close</button></div>
   </dialog>
 
   <!-- ======= HISTORY (SELECTIVE UNDO) ======= -->
   <dialog id="history-dialog">
-    <div class="dlg-title">Undo timeline</div>
+    <div class="dlg-title" title="Review recent edits and undo a step without starting over.">Undo timeline</div>
     <div class="panel-hint" style="margin-bottom:8px">“Undo this” reverts only what that action touched — later changes to other objects are kept.</div>
     <div id="history-list"></div>
     <div class="dlg-buttons"><button id="history-close" class="primary">Close</button></div>
@@ -590,7 +590,7 @@
 
   <!-- ======= EXPERIMENTAL (LAB) ======= -->
   <dialog id="lab-dialog">
-    <div class="dlg-title">&#128300; Experimental features</div>
+    <div class="dlg-title" title="Enable optional features that are still being tested.">&#128300; Experimental features</div>
     <div class="panel-hint" style="max-width:380px;margin-bottom:10px">Work-in-progress tools. Each is off unless you switch it on and changes nothing else. <b>All settings here are remembered across sessions</b> (future experimental options will be too).</div>
 
     <div style="border:1px solid #2a3038;border-radius:6px;padding:10px;margin-bottom:10px">
@@ -678,7 +678,7 @@
       </div>
 
       <details style="margin-top:10px">
-        <summary style="cursor:pointer;font-weight:600;font-size:13px">🐞 Debug log (requests / answers)</summary>
+        <summary style="cursor:pointer;font-weight:600;font-size:13px" title="Inspect recent AI requests and replies when troubleshooting.">🐞 Debug log (requests / answers)</summary>
         <div class="panel-hint" style="margin:4px 0 6px">In-memory only — the most recent requests with their prompts and replies. Never saved to disk.</div>
         <div class="dlg-row" style="gap:8px;margin-bottom:6px">
           <button id="ai-debug-refresh">Refresh</button>
@@ -693,7 +693,7 @@
 
   <!-- ======= QUICK EDIT ======= -->
   <dialog id="quick-dialog">
-    <div class="dlg-title" id="quick-title">Edit</div>
+    <div class="dlg-title" id="quick-title" title="Edit the selected component without leaving the board view.">Edit</div>
     <div class="dlg-row"><label style="width:80px">Reference</label><input id="quick-ref" style="width:120px"></div>
     <div class="dlg-row"><label style="width:80px">Value</label><input id="quick-value" style="width:120px" placeholder="10k / 01C / 103">
       <span id="quick-resolve" class="res-out" style="cursor:pointer"></span></div>
@@ -711,7 +711,7 @@
 
   <!-- ======= PARTS SEARCH POPUP ======= -->
   <dialog id="parts-dialog">
-    <div class="dlg-title">Find <span id="part-count"></span></div>
+    <div class="dlg-title" title="Find an existing part and jump to its position.">Find <span id="part-count"></span></div>
     <input id="part-search" placeholder="Search parts (ref / value) and nets…" autocomplete="off"
            style="width:100%;box-sizing:border-box;margin:0 0 8px;padding:5px 8px;background:#1c222b;border:1px solid #2e3742;border-radius:5px;color:#d7dde5;font-size:13px">
     <div style="display:flex;gap:10px;align-items:flex-start">
@@ -729,7 +729,7 @@
 
   <!-- ======= DUPLICATE REFERENCE WARNING ======= -->
   <dialog id="dupname-dialog">
-    <div class="dlg-title">&#9888; Reference already in use</div>
+    <div class="dlg-title" title="Pick a unique reference so the two components remain distinguishable.">&#9888; Reference already in use</div>
     <div id="dupname-msg" style="margin-bottom:10px;max-width:340px"></div>
     <div class="dlg-buttons">
       <button id="dupname-abort">Abort</button>
@@ -739,7 +739,7 @@
 
   <!-- ======= NET NAME POPUP ======= -->
   <dialog id="netname-dialog">
-    <div class="dlg-title" id="netname-title">Net name</div>
+    <div class="dlg-title" id="netname-title" title="Assign or change the electrical net on the selected item.">Net name</div>
     <div class="dlg-row">
       <input id="netname-input" placeholder="net name" style="width:200px" autocomplete="off">
     </div>
@@ -754,7 +754,7 @@
 
   <!-- ======= NET RENAME SCOPE ======= -->
   <dialog id="netscope-dialog">
-    <div class="dlg-title">Rename net</div>
+    <div class="dlg-title" title="Change a net name while keeping its connections.">Rename net</div>
     <div class="panel-hint" id="netscope-msg" style="max-width:360px;margin-bottom:10px"></div>
     <div class="dlg-buttons" style="flex-direction:column;align-items:stretch;gap:6px">
       <button id="netscope-all" class="primary"></button>
@@ -766,7 +766,7 @@
 
   <!-- ======= TRACE JOINS TWO DIFFERENT NETS ======= -->
   <dialog id="netmerge-dialog">
-    <div class="dlg-title">Trace joins two nets</div>
+    <div class="dlg-title" title="Review the proposed connection before joining two existing nets.">Trace joins two nets</div>
     <div class="panel-hint" id="netmerge-msg" style="max-width:360px;margin-bottom:10px"></div>
     <div class="dlg-buttons" style="flex-direction:column;align-items:stretch;gap:6px">
       <button id="netmerge-tob" class="primary"></button>
@@ -778,7 +778,7 @@
 
   <!-- ======= VIA LAYER SPAN (blind / buried vias) ======= -->
   <dialog id="viaspan-dialog">
-    <div class="dlg-title">Via layer span</div>
+    <div class="dlg-title" title="Choose which copper layers this via physically connects.">Via layer span</div>
     <div class="dlg-row"><label style="width:80px">Top layer</label><select id="viaspan-from" style="width:140px"></select></div>
     <div class="dlg-row"><label style="width:80px">Bottom layer</label><select id="viaspan-to" style="width:140px"></select></div>
     <div class="panel-hint" id="viaspan-hint" style="margin:6px 0 3px"></div>
@@ -791,7 +791,7 @@
 
   <!-- ======= VALUE RESOLVER ======= -->
   <dialog id="res-dialog">
-    <div class="dlg-title">Value resolver</div>
+    <div class="dlg-title" title="Review suggested values before applying them to components.">Value resolver</div>
     <div class="dlg-row">
       <label style="width:90px">SMD code</label>
       <input id="res-code" placeholder="103 · 01C · 4R7 · 4k7" style="width:140px">
@@ -812,7 +812,7 @@
 
   <!-- ======= HOTKEY EDITOR ======= -->
   <dialog id="keys-dialog">
-    <div class="dlg-title">Hotkey editor</div>
+    <div class="dlg-title" title="Set keyboard shortcuts and check the trackpad and mouse gestures.">Hotkey editor</div>
     <div class="panel-hint" style="margin-bottom:8px">Click a binding, then press the new key (bare Shift/Ctrl/Alt taps and combos work too). Esc cancels. Right-click a binding to clear it.
       Fixed keys that can't be rebound: Ctrl-shortcuts, Esc, Enter, Space, Tab and the digits 1–0.
       Tip: right-click any toolbar button to set or clear its hotkey directly.</div>
@@ -828,7 +828,7 @@
 
   <!-- ======= 3D LAYER STACK ======= -->
   <dialog id="stack3d-dialog">
-    <div class="dlg-title">3D layer stack</div>
+    <div class="dlg-title" title="Inspect the board outline and how copper layers stack and connect.">3D layer stack</div>
     <div class="panel-hint" style="margin-bottom:8px">Exploded view of every copper side and the through-hole conductors linking them. Drag to orbit · scroll to zoom.</div>
     <canvas id="stack3d-canvas"></canvas>
     <div id="stack3d-controls">
@@ -845,7 +845,7 @@
 
   <!-- ======= HELP OVERLAY ======= -->
   <dialog id="help-dialog">
-    <div class="dlg-title">Hotkeys &amp; workflow</div>
+    <div class="dlg-title" title="Look up common shortcuts and the recommended tracing workflow.">Hotkeys &amp; workflow</div>
     <div id="help-body"></div>
     <div class="dlg-buttons">
       <button id="help-sample">Load sample project</button>
@@ -855,7 +855,7 @@
 
   <!-- ======= WELCOME (first launch, empty cache) ======= -->
   <dialog id="welcome-dialog">
-    <div class="dlg-title">Welcome to PCB RevEng</div>
+    <div class="dlg-title" title="Start with a blank board or explore the sample project.">Welcome to PCB RevEng</div>
     <div class="panel-hint" style="margin-bottom:12px">No saved session found. Start fresh, or load the bundled sample board to explore the workflow.</div>
     <div class="dlg-buttons">
       <button id="welcome-new" class="primary">New project</button>
@@ -865,7 +865,7 @@
 
   <!-- ======= ADD IMAGE FROM URL ======= -->
   <dialog id="url-dialog">
-    <div class="dlg-title">Add image layer from URL</div>
+    <div class="dlg-title" title="Link an image that remains hosted at its original URL.">Add image layer from URL</div>
     <div class="dlg-row">
       <input id="url-input" type="url" placeholder="https://example.com/board-front.jpg"
              style="width:340px" autocomplete="off">
@@ -884,7 +884,7 @@
 
   <!-- ======= MULTIPLAYER ======= -->
   <dialog id="mp-dialog" style="max-width:520px">
-    <div class="dlg-title">Multiplayer — live collaboration</div>
+    <div class="dlg-title" title="Join a Studio room or connect to another editor by invite.">Multiplayer — live collaboration</div>
     <div class="dlg-row" style="display:flex;gap:8px;align-items:center">
       <label>Your name <input id="mp-name" style="width:140px" autocomplete="off" maxlength="32"></label>
       <label>Cursor <input id="mp-color" type="color" style="width:40px;padding:0"></label>
@@ -892,7 +892,7 @@
     </div>
 
     <fieldset>
-      <legend>Host a session</legend>
+      <legend title="Create an invite code for a direct peer-to-peer session.">Host a session</legend>
       <div class="dlg-row" style="display:flex;gap:6px;align-items:center">
         <button id="mp-make-invite" class="primary">1&#65039;&#8283; Create invite code</button>
         <button id="mp-copy-offer">Copy</button>
@@ -907,7 +907,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>Join a session</legend>
+      <legend title="Paste an invite code to connect to the host.">Join a session</legend>
       <div class="dlg-row" style="display:flex;gap:6px;align-items:center">
         <textarea id="mp-invite-in" placeholder="1&#65039;&#8283; Paste the host's invite code here…" spellcheck="false"></textarea>
         <button id="mp-make-reply" class="primary" style="flex:none">Create reply</button>
@@ -919,7 +919,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>Peers</legend>
+      <legend title="See who is connected to this session.">Peers</legend>
       <div id="mp-peers"></div>
     </fieldset>
 
@@ -931,7 +931,7 @@
     </label>
 
     <fieldset id="mp-rights" style="display:none">
-      <legend>Guest permissions (set by the host, applies to every guest)</legend>
+      <legend title="Choose which edits and actions guests can perform.">Guest permissions (set by the host, applies to every guest)</legend>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:12px">
         <label><input type="checkbox" id="mpr-openProjects"> Open / import / new project</label>
         <label><input type="checkbox" id="mpr-layerTools"> Layer &amp; image tools (add, remove, replace, align, calibrate, flip, lock…)</label>
@@ -1029,7 +1029,7 @@
 <script src="js/hc-padshape.js?v=1"></script>
 <script src="js/hc-photo-automation.js?v=2-b3"></script>
 <script src="js/hc-populated.js?v=2"></script>
-<script src="js/hc-board.js?v=6"></script>
+<script src="js/hc-board.js?v=7"></script>
 <script src="js/hc-transform.js?v=3"></script>
 <script src="js/hc-local-project.js?v=1"></script>
 

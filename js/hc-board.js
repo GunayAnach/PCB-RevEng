@@ -400,11 +400,12 @@ const HCBoard = {
     document.head.appendChild(css);
     const $ = (id) => document.getElementById(id);
     const wrap = document.createElement("div"); wrap.id = "hcb-steps";
-    const step = (n, title, open) => { const d = document.createElement("details"); d.setAttribute("name", "hcb-steps"); if (open) d.open = true;
-      d.innerHTML = `<summary><span class="n">${n}</span>${title}</summary><div class="body"></div>`; wrap.append(d); return d.querySelector(".body"); };
+    const step = (n, title, hint, open) => { const d = document.createElement("details"); d.setAttribute("name", "hcb-steps"); if (open) d.open = true;
+      d.innerHTML = `<summary><span class="n">${n}</span>${title}</summary><div class="body"></div>`;
+      d.querySelector("summary").title = hint; wrap.append(d); return d.querySelector(".body"); };
 
     // 1. Border
-    const s1 = step(1, "Board border", true);
+    const s1 = step(1, "Board border", "Detect or draw the physical board edge, then adjust its outline.", true);
     const r1 = document.createElement("div"); r1.className = "row";
     const ab = document.createElement("button"); ab.type = "button"; ab.textContent = "Auto Border"; ab.title = "Find the board edge on the Front photo"; ab.onclick = () => HCBoard.autoBorder();
     const done = document.createElement("button"); done.type = "button"; done.textContent = "Done"; done.title = "Finish editing the border";
@@ -416,13 +417,13 @@ const HCBoard = {
     s1.append(tip);
 
     // 2. Parts
-    const s2 = step(2, "AutoPlace parts");
+    const s2 = step(2, "AutoPlace parts", "Preview suggested footprints from the selected photo before placing them.");
     s2.append($("hc-photo-place"));
     const t2 = document.createElement("div"); t2.className = "muted"; t2.textContent = "Uses the selected photo layer. Then reposition/rotate parts so their pads sit on the photo.";
     s2.append(t2);
 
     // 3. Vias
-    const s3 = step(3, "Detect vias");
+    const s3 = step(3, "Detect vias", "Compare the aligned photos for candidate vias, then confirm each one.");
     s3.append($("hc-photo-via"));
     const v = document.createElement("div"); v.className = "row";
     v.innerHTML = `<label class="muted">Match radius <input id="hc-via-tol" type="number" value="0.45" min="0.1" max="2" step="0.05" style="width:4.5em"> mm</label>
@@ -430,13 +431,13 @@ const HCBoard = {
     s3.append(v);
 
     // 4. Trace
-    const s4 = step(4, "AutoTrace tracks");
+    const s4 = step(4, "AutoTrace tracks", "Preview likely copper paths between known pads and vias, then apply the ones you verify.");
     const aligned = $("hc-photo-aligned").closest("p");
     const det = $("hc-photo-polarity").closest("details");
     const traceReview = document.createElement("div"); traceReview.id = "hc-photo-trace-review";
     s4.append($("hc-photo-trace"), $("hc-photo-trace-progress"), $("hc-photo-trace-status"), aligned, det, traceReview);
     const pt = document.createElement("div");
-    pt.innerHTML = `<div style="font-weight:600;margin-top:4px">Copper pours (ground / antenna)</div>
+    pt.innerHTML = `<div style="font-weight:600;margin-top:4px" title="Draw or detect a wide copper area, then review which pads and vias connect to its net.">Copper pours (ground / antenna)</div>
       <div class="row"><label class="muted">Side <select id="hcb-pour-side"><option value="front">Front</option><option value="back">Back</option></select></label>
       <label class="muted">Net <input id="hcb-pour-net" value="GND" style="width:6em"></label>
       <label class="muted">Fill tol <input id="hcb-pour-tol" type="number" value="24" min="2" max="60" style="width:3.5em"></label></div>
