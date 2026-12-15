@@ -238,13 +238,45 @@ function rotateSelection(deg){
   if (Tools.name === "component"){ Tools.ghostRot = (Tools.ghostRot + deg) % 360; requestRender(); return; }
   const sel = UI.sel;
   if (sel && sel.comp){
-    if (compMoveLocked(sel.comp)){ UI.toast(sel.comp.ref + " is move-locked"); return; }
-    pushUndo();
-    sel.comp.rot = (sel.comp.rot + deg) % 360;
+    const c = sel.comp;
+    if (compMoveLocked(c)){ UI.toast(c.ref + " is move-locked"); return; }
+    const d = Tools.drag;
+    const dragging = d && d.kind === "move-comp" && d.comp === c;
+    // trace ends sitting on this part's pads turn WITH the part (same rule as a move-drag:
+    // same net, and an SMD pad only holds copper on its own side). Mid-drag, the drag's
+    // own anchors are rotated instead so they keep following the cursor.
+    const anchors = dragging ? null : (d && d.detach ? [] : compPadAnchors(c));
+    if (!dragging) pushUndo("rotate " + c.ref);
+    const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const rot = (dx, dy) => ({ x: dx*ca - dy*sa, y: dx*sa + dy*ca });
+    c.rot = (c.rot + deg) % 360;
+    if (dragging){
+      if (d.anchors) for (const an of d.anchors){ const r = rot(an.dx, an.dy); an.dx = r.x; an.dy = r.y;
+        an.pts[an.i].x = c.x + r.x; an.pts[an.i].y = c.y + r.y; }
+    } else {
+      for (const an of anchors){ const r = rot(an.dx, an.dy); an.pts[an.i].x = c.x + r.x; an.pts[an.i].y = c.y + r.y; }
+    }
     UI.refreshInspector(); requestRender();
   }
 }
 
+/* trace vertices touching a component's pads, as {pts,i,dx,dy} relative to its centre */
+function compPadAnchors(c){
+  const out = [], fp = compFootprint(c), ctol = 6 / View.zoom;
+  const reachesAll = (fpin) => fpin.shape === "circle" && fpin.tht !== false;
+  for (let pi = 0; pi < fp.pins.length; pi++){
+    const fpin = fp.pins[pi]; if (!fpin) continue;
+    const pinNet = c.pins[pi] ? c.pins[pi].netId : null;
+    for (const t of State.traces){
+      if (!(reachesAll(fpin) || t.side === c.side)) continue;
+      if (t.netId !== pinNet) continue;
+      for (let i = 0; i < t.points.length; i++)
+        if (pinEdgeDist(c, fpin, t.points[i].x, t.points[i].y) <= ctol)
+          out.push({ pts: t.points, i, dx: t.points[i].x - c.x, dy: t.points[i].y - c.y });
+    }
+  }
+  return out;
+}
 function flipSelectionSide(){
   if (Tools.name === "component"){
     Tools.ghostSide = Tools.ghostSide === "front" ? "back" : "front";
