@@ -216,6 +216,14 @@ const HCLive = {
       if (o.mod !== undefined){ if (o.mod) c.mod = true; else delete c.mod; }
       if (o.pinNames) for (const p of c.pins) if (o.pinNames[p.num] !== undefined) p.name = String(o.pinNames[p.num]);
       if (o.bom) c.bom = Object.assign(c.bom || {}, o.bom);
+      if (o.fpParams && typeof o.fpParams === "object"){
+        if (compEditLocked(c)) throw new Error(c.ref + " is edit-locked");
+        const p = { ...c.fpParams, ...o.fpParams };
+        for (const k of Object.keys(p)) if (p[k] === null) delete p[k];
+        const fp = generateFootprint(c.fpId, p);
+        if (!fp || fp.pins.length !== c.pins.length) throw new Error("footprint change would alter the pin count");
+        c.fpParams = fp.params || p; c.kicad = o.kicad ?? fp.kicad ?? c.kicad; delete c._fp;
+      }
       HCLive.touch("c" + c.id, c.x, c.y);
       return { ref: c.ref };
     },

@@ -47,6 +47,25 @@ UI.refreshInspector = () => {
   }
 };
 
+/* reference prefix for each schematic symbol kind; changing a part's type renumbers it
+   to the next unused reference of the new type (R3 → C7), keeping pads, nets and value */
+const HC_SYM_PREFIX = { resistor:"R", thermistor:"TH", capacitor:"C", cap_pol:"C", inductor:"L",
+  diode:"D", led:"D", zener:"D", schottky:"D", crystal:"Y", fuse:"F", battery:"BT",
+  npn:"Q", pnp:"Q", nmos:"Q", pmos:"Q", conn:"J", box:"U" };
+const HC_LIB_KIND = [[/^capacitor/, "capacitor"], [/^resistor/, "resistor"], [/^led/, "led"],
+  [/^inductor/, "inductor"], [/^diode/, "diode"], [/^crystal/, "crystal"], [/^fuse/, "fuse"],
+  [/^package_to_sot/, null]].filter(k => k[1]);
+function hcRefForKind(c, kind){
+  const prefix = HC_SYM_PREFIX[kind];
+  const m = /^([A-Za-z]+)\d*$/.exec(c.ref || "");
+  if (!prefix || (m && m[1].toUpperCase() === prefix)) return false;
+  const old = c.ref;
+  c.ref = nextRef(prefix);
+  if (typeof autoNameDiodePins === "function") autoNameDiodePins(c);
+  UI.toast(old + " renamed to " + c.ref);
+  return true;
+}
+
 function inspRow(label, inputHtml){
   return `<div class="insp-row"><label>${label}</label>${inputHtml}</div>`;
 }
@@ -370,11 +389,19 @@ UI.inspectComponent = (c, selPin) => {
   });
   bindLive(sec.querySelector("#i-part"), "edit part", v => { c.part = v; });
   bindLive(sec.querySelector("#i-kicad"), "edit footprint name", v => { c.kicad = v.trim(); });
+  // a KiCad library that implies a part type (Capacitor_SMD:…, LED_SMD:…) renumbers the
+  // reference to the next free one of that type when the field is committed
+  sec.querySelector("#i-kicad").addEventListener("change", e => {
+    const lib = (e.target.value.split(":")[0] || "").toLowerCase();
+    const kind = HC_LIB_KIND.find(([re]) => re.test(lib));
+    if (kind && hcRefForKind(c, kind[1])){ UI.refreshInspector(); UI.refreshNets(); requestRender(); }
+  });
   sec.querySelector("#i-sym").addEventListener("change", e => {
     const v = e.target.value;
     pushUndo("symbol type " + c.ref);
     const prevKind = _symKind(c);            // resolved symbol BEFORE the switch
     c.symOverride = (v === "auto") ? null : v;
+    hcRefForKind(c, v);
     if (v === "box" || v === "conn"){
       // generic box has no canonical pin names → drop the ones a concrete symbol
       // auto-filled (BCE / GDS / …) so they don't linger as wrong labels

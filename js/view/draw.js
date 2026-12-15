@@ -286,12 +286,12 @@ function drawComponent(ctx, c, selNet, padsOnly){
     const padCol = st.nc ? "#5c646e" : hasNet ? netColor(st.netId) : (c.side==="back" ? "#41599c" : "#9b8338");
     ctx.fillStyle = padCol;
     const darkNet = hasNet && isDarkHex(padCol);
-    if (fpin.shape==="circle"){
-      ctx.beginPath(); ctx.arc(x,y,w/2,0,Math.PI*2); ctx.fill();
+    if (fpin.copperShape || fpin.shape === "circle"){
+      drawPadCopper(ctx,fpin,x,y,w,h);
       if (darkNet){ ctx.strokeStyle="#9aa3ad"; ctx.lineWidth=1/View.zoom; ctx.stroke(); }
       // drill hole only for through-hole pads — a round SMD pad (tht:false, e.g. a BGA
       // ball) is a solid dot with no hole
-      if (fpin.tht !== false){
+      if (fpin.shape === "circle" && fpin.tht !== false){
         ctx.fillStyle="#0d0f12";
         const hr = fpin.hole ? Math.min(fpin.hole, fpin.w)*s/2 : w/5;   // explicit hole Ø, else default
         ctx.beginPath(); ctx.arc(x,y,hr,0,Math.PI*2); ctx.fill();
@@ -363,7 +363,7 @@ function drawPinLabels(ctx, c, fp, s, alpha){
     const fpin = fp.pins[pi], st = c.pins[pi];
     if (!fpin || !st) continue;
     // on-screen extent of the pad's bounding box (rotation swaps w/h on 90° parts)
-    const pw = fpin.w * s * z, ph = (fpin.shape === "circle" ? fpin.w : fpin.h) * s * z;
+    const pw = fpin.w * s * z, ph = ((fpin.copperShape || fpin.shape) === "circle" ? fpin.w : fpin.h) * s * z;
     const aw = pw*ca + ph*sa, ah = pw*sa + ph*ca;
     if (Math.min(aw, ah) < 7 && Math.max(aw, ah) < 12) continue;   // far too small to hold even a digit
     const wp = pinWorldPos(c, fpin);

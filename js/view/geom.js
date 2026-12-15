@@ -58,7 +58,13 @@ function pinEdgeDist(comp, fpin, wx, wy){
   let lx = dx*ca - dy*sa, ly = dx*sa + dy*ca;   // undo component rotation
   if (comp.side === "back") lx = -lx;            // undo back-side mirror
   const px = lx - fpin.xmm*s, py = ly - fpin.ymm*s; // offset from pad centre, world px
-  if (fpin.shape === "circle") return Math.max(0, Math.hypot(px, py) - fpin.w*s/2);
+  const shape = fpin.copperShape || fpin.shape;
+  if (shape === "circle") return Math.max(0, Math.hypot(px, py) - fpin.w*s/2);
+  if (shape === "oval"){
+    const w=fpin.w*s, h=fpin.h*s, d=Math.abs(w-h)/2;
+    return Math.max(0, Math.hypot(w >= h ? Math.max(0,Math.abs(px)-d) : px,
+                                  h > w ? Math.max(0,Math.abs(py)-d) : py)-Math.min(w,h)/2);
+  }
   const ex = Math.max(Math.abs(px) - fpin.w*s/2, 0);
   const ey = Math.max(Math.abs(py) - fpin.h*s/2, 0);
   return Math.hypot(ex, ey);
@@ -92,11 +98,11 @@ function obbOverlap(A, B, tol){
    approximation that makes tall thin pads look like they reach into their neighbours. */
 function padsOverlap(cA, fA, cB, fB, tol){
   tol = tol || 0;
-  if (fA.shape === "circle"){
+  if ((fA.copperShape || fA.shape) === "circle"){
     const c = pinWorldPos(cA, fA);
     return pinEdgeDist(cB, fB, c.x, c.y) <= fA.w*State.pxPerMm*(cA.scale||1)/2 + tol;
   }
-  if (fB.shape === "circle"){
+  if ((fB.copperShape || fB.shape) === "circle"){
     const c = pinWorldPos(cB, fB);
     return pinEdgeDist(cA, fA, c.x, c.y) <= fB.w*State.pxPerMm*(cB.scale||1)/2 + tol;
   }
@@ -117,7 +123,7 @@ function segOBB(p0, p1, halfW){
    0.5 mm-pitch neighbour beside it. */
 function padHitsSeg(comp, fpin, p0, p1, halfW, tol){
   tol = tol || 0;
-  if (fpin.shape === "circle"){
+  if ((fpin.copperShape || fpin.shape) === "circle"){
     const c = pinWorldPos(comp, fpin);
     const pr = projectOnSeg(c.x, c.y, p0, p1);
     return pr.d <= fpin.w*State.pxPerMm*(comp.scale||1)/2 + halfW + tol;

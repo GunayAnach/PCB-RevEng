@@ -74,8 +74,10 @@ function applyPadAdjust(fp, p){
       if (o.h != null) h = o.h;
       if (o.x != null) pin.xmm = o.x;
       if (o.y != null) pin.ymm = o.y;
+      if (["circle", "oval", "rect"].includes(o.shape)) pin.copperShape = o.shape;
+      if (Number.isFinite(o.hole) && o.hole > 0 && pin.shape === "circle" && pin.tht !== false) pin.hole = o.hole;
     }
-    pin.w = w; pin.h = h;
+    pin.w = w; pin.h = pin.copperShape === "circle" ? w : h;
   }
 }
 
@@ -105,6 +107,15 @@ function refPrefixFor(fpId, value){
   return (def && def.prefix) || "U";
 }
 
+function drawPadCopper(ctx, pad, x, y, w, h){
+  const shape = pad.copperShape || pad.shape;
+  ctx.beginPath();
+  if (shape === "circle") ctx.arc(x,y,w/2,0,Math.PI*2);
+  else if (shape === "oval") ctx.roundRect(x-w/2,y-h/2,w,h,Math.min(w,h)/2);
+  else ctx.rect(x-w/2,y-h/2,w,h);
+  ctx.fill();
+}
+
 /* draw a generated footprint into a 2D ctx, centred at 0,0; scale = px per mm */
 function drawFootprintShape(ctx, fp, pxPerMm, opts){
   opts = opts || {};
@@ -125,9 +136,9 @@ function drawFootprintShape(ctx, fp, pxPerMm, opts){
     const x=pin.xmm*s, y=pin.ymm*s, w=pin.w*s, h=pin.h*s;
     ctx.fillStyle = padFill;
     ctx.globalAlpha = (opts.alpha!==undefined?opts.alpha:1) * 0.85;
-    if (pin.shape==="circle"){
-      ctx.beginPath(); ctx.arc(x,y,w/2,0,Math.PI*2); ctx.fill();
-      if (pin.tht !== false){                          // through-hole drill; SMD round pads have none
+    if (pin.copperShape || pin.shape === "circle"){
+      drawPadCopper(ctx,pin,x,y,w,h);
+      if (pin.shape === "circle" && pin.tht !== false){ // through-hole drill; SMD round pads have none
         ctx.globalAlpha = (opts.alpha!==undefined?opts.alpha:1);
         ctx.fillStyle="#0d0f12";
         const hr = pin.hole ? Math.min(pin.hole, pin.w)*s/2 : w/5;   // explicit hole Ø, else default

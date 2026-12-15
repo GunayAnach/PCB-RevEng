@@ -96,7 +96,20 @@ function exportGerberLayer(side){
       const fpin = fp.pins[pi]; if (!fpin) continue;
       const reachesAll = fpin.shape === "circle" && fpin.tht !== false;   // THT reaches every side
       if (!(reachesAll || c.side === side)) continue;                     // SMD pad: own side only
-      if (fpin.shape === "circle"){
+      if (fpin.copperShape === "oval"){
+        const w=fpin.w/2,h=fpin.h/2,r=Math.min(w,h);
+        const pts=[];
+        for(let quadrant=0;quadrant<4;quadrant++){
+          const a=quadrant*Math.PI/2;
+          const x=(quadrant===0||quadrant===3?1:-1)*(w-r);
+          const y=(quadrant<2?1:-1)*(h-r);
+          for(let j=0;j<=12;j++){
+            const t=a + j*Math.PI/24;
+            pts.push(compMmToWorld(c,fpin.xmm+x+r*Math.cos(t),fpin.ymm+y+r*Math.sin(t)));
+          }
+        }
+        regions.push(pts);
+      } else if ((fpin.copperShape || fpin.shape) === "circle"){
         const dia = fpin.w * scale;
         if (dia > 0){ const wp = pinWorldPos(c, fpin); flashes.push({ dia, x:wp.x, y:wp.y }); }
       } else {
