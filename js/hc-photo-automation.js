@@ -16,7 +16,8 @@ const HCPhoto = {
     if(this.busy)return;
     this.activeKind=kind;
     if(!this.canEdit()){this.status('Leave Mod mode and check Live edit permissions first.');return;}
-    const layers=this.layers();
+    // AutoTrace follows the Draw-on side only; switch the side to trace the other copper.
+    const layers=kind==='trace'?this.layers().filter(l=>l.side===effDrawSide()):this.layers();
     if(!layers.length){this.status('Load a Front or Back PCB photo first.');return;}
     if(kind==='trace'&&!State.components.length){this.status('AutoTrace did not start: place components so their pads can guide the scan.');return;}
     if(kind==='trace'&&!this.el('aligned').checked){this.status('AutoTrace did not start: check “Pads aligned to photos” after verifying alignment.');return;}
@@ -197,7 +198,7 @@ const HCPhoto = {
     this.activeKind=d.kind;
     if(!this.canEdit() || (d.kind==='trace'&&mpDenied('editNets','apply trace connections'))){this.status('These edits are not allowed in the current mode.');return;}
     if(d.key!==this.fingerprint(d.ids)){this.clear();this.status('Board changed since the scan. Rescan before applying.');return;}
-    let n=0;
+    let n=0, skipped=0;
     const record=()=>{if(n===0)pushUndo(d.kind==='place'?'AutoPlace Parts':d.kind==='via'?'Detect Vias':'AutoTrace');n++;};
     const bySide=d.kind==='trace'?{front:this.anchors('front'),back:this.anchors('back')}:null;
     for(const r of d.rows.filter(r=>r.pick)){
@@ -210,7 +211,7 @@ const HCPhoto = {
         State.components.push({id:nextId(),ref,fpId:r.fpId,fpParams:fp.params,kicad:fp.kicad||'',x:r.x,y:r.y,rot:r.rot,side:r.side,scale:1,value:'?',part:`Photo suggestion: ${r.label}. Verify footprint, pin 1 and value.`,pins:fp.pins.map(p=>({num:p.num,name:p.name||'',netId:null}))});
       }else{
         const a=bySide[r.side].get(r.a),b=bySide[r.side].get(r.b);
-        if(!a||!b||a.node.nc||b.node.nc||(a.owner&&compEditLocked(a.owner))||(b.owner&&compEditLocked(b.owner))||(a.node.netId&&b.node.netId&&a.node.netId!==b.node.netId))continue;
+        if(!a||!b||a.node.nc||b.node.nc||(a.owner&&compEditLocked(a.owner))||(b.owner&&compEditLocked(b.owner))||(a.node.netId&&b.node.netId&&a.node.netId!==b.node.netId)){skipped++;continue;}
         record();const netId=a.node.netId||b.node.netId||createNet().id;
         a.node.netId=b.node.netId=netId;
         State.traces.push({id:nextId(),side:r.side,netId,points:r.points,width:Math.max(1,Math.min(State.traceW,State.pxPerMm*.2))});
@@ -219,7 +220,12 @@ const HCPhoto = {
     this.clear();if(n){markDirty();UI.refreshNets();UI.refreshInspector();requestRender();}
     if(d.kind==='via'){this.status(`${n} via(s) added with no net. They are now anchors for AutoTrace. Ctrl+Z undoes.`);return;}
     if(d.kind==='place'&&n){this.el('aligned').checked=false;this.status(`AutoPlace complete: ${n} parts added. Reposition or rotate them and align their pads, then check Pads aligned and click AutoTrace.`);}
-    else this.status(`${n} route(s) applied. ${View.hideTraces?'Uncheck Hide → Traces to see them.':'Unselected or conflicting connections were left open. Check the schematic (F2).'}`);
+    else {
+      const hidden=View.hideTraces?' Traces are hidden: uncheck Hide → Traces to see them.':'';
+      const why=skipped?` ${skipped} skipped because a pad is locked or already on a different net.`:'';
+      this.status(`${n} route(s) applied on the ${d.rows.find(r=>r.pick)?.side||''} side.${why}${hidden}`);
+      if(n){const first=State.traces.slice(-n)[0]; if(first) setTimeout(()=>{this.locateRoute({points:first.points});},0);}
+    }
   },
   draw(ctx){
     if(!this.draft)return;

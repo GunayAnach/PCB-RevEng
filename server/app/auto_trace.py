@@ -75,9 +75,10 @@ def proposals(img, options):
             mask |= binary
     # 4-connectivity rejects diagonal pixel contact; never close gaps by dilation.
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask,connectivity=4)
-    groups=defaultdict(list); all_ids=set(); linked=set(); routes=[]; review=[]
+    groups=defaultdict(list); all_ids=set(); linked=set(); routes=[]; review=[]; anchor_geom=[]
     for a in anchors:
         ident=a['id']; x=round(float(a['x'])); y=round(float(a['y'])); r=max(1,min(10,round(float(a['r']))))
+        anchor_geom.append((ident,x,y,r))
         if not isinstance(ident,str) or len(ident)>100 or ident in all_ids:
             raise ValueError('Invalid or duplicate anchor')
         all_ids.add(ident)
@@ -103,6 +104,13 @@ def proposals(img, options):
                 continue
             if list(ac)!=pts[0]: pts.insert(0,list(ac))
             if list(bc)!=pts[-1]: pts.append(list(bc))
+            # Reject shortcuts: a copper path much longer than the straight pad-to-pad distance,
+            # or one that runs over another pad/via, is more likely noise than the real track.
+            length=sum(math.dist(pts[i],pts[i+1]) for i in range(len(pts)-1))
+            if length > 1.5*math.dist(ac,bc)+4:
+                review.append({'anchors':[aid,bid],'reason':'Indirect copper path; verify manually'}); continue
+            if any(oid not in (aid,bid) and any(math.dist(pt,(ox,oy))<=max(3,orad+1) for pt in pts[1:-1]) for oid,ox,oy,orad in anchor_geom):
+                review.append({'anchors':[aid,bid],'reason':'Route passes another pad or via; verify manually'}); continue
             routes.append({'a':aid,'b':bid,'points':pts}); linked.update((aid,bid)); parent[root(aid)]=root(bid)
     return {'routes':routes,'unmatched':sorted(all_ids-linked),'review':review}
 
