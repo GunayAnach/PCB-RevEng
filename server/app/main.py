@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import align as aligner
+from . import live
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
 PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
@@ -30,6 +31,7 @@ AI_TIMEOUT = float(os.environ.get("AI_TIMEOUT", "600"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
 app = FastAPI(title="PCB RevEng", docs_url=None, redoc_url=None)
+app.include_router(live.router)
 
 
 @app.middleware("http")

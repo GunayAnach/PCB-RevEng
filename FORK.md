@@ -5,7 +5,7 @@ Goal: modify/upgrade cheap boards (e.g. add a reed switch to the HC-ZVS1 siren) 
 
 ## Run (Studio)
 `./run.sh` → https://192.168.2.170:8443/ (accept the self-signed cert once) or http://192.168.2.170:8780/.
-`./` and `server/app/` are live-mounted: JS/HTML edits apply on browser reload; server edits need `docker restart pcb-reveng`.
+HTTP and HTTPS run in one process (`server/app/serve.py`) so live rooms are shared. `./` and `server/app/` are live-mounted: JS/HTML edits apply on browser reload; server edits need `docker restart pcb-reveng`.
 AI: Options → Experimental → AI, provider "local", base URL pre-filled to `<origin>/ai/v1` (relay → Hermes; keys never in the browser).
 
 ## Our additions (kept in separate files where possible)
@@ -13,7 +13,11 @@ AI: Options → Experimental → AI, provider "local", base URL pre-filled to `<
 |---|---|
 | `server/` | FastAPI: serves the app, `/ai/v1` relay to Hermes, `/api/align` (OpenCV auto-align), `/api/warp` (bake perspective) |
 | `js/hc-autoalign.js` | **Auto** (auto-align back→front), **Cycle** (animated transparency / virtual X-ray), Align tool upgraded to a **perspective (homography) landmark align** with PCB-Tracer-style quality warnings, AI defaults |
-| `index.html` | one `<script>` line for `hc-autoalign.js` |
+| `js/hc-mod.js` | **Mod** layer (Shift+M): tag added parts/wires; view All / As-built / Mods; export variant As-built vs Modified; Mod change list |
+| `js/hc-live.js` + `server/app/live.py` | **Studio rooms** for upstream multiplayer (WebSocket relay, no invite codes, host auto-promotion) and the **AI editor**: `POST /api/live/<room>/cmd {ops,note}` runs ops in the host page with the app's own functions — magenta "Hermes AI" cursor, chat line, one undo step per command |
+| `tools/hclive.py` | CLI for the AI editor (`rooms`, `summary`, `op`, `ops`, `say`) |
+| `tools/sync-upstream.sh` | upstream/main → origin/main → merge into `housecontrol`, push; stops on conflict |
+| `index.html` | `<script>` lines for the `hc-*.js` files |
 | `Dockerfile`, `compose.yaml`, `run.sh`, `.dockerignore` | container |
 
 Verified on HC-ZVS1 photos: Auto = outline + hole fit (≈1 px at the centre, ≈10 px at far corners on phone photos); 4-landmark Align = perspective-correct, vias single across the whole board.
@@ -55,3 +59,12 @@ Note: PCB Tracer stores AI API keys in plain browser storage ("accessible via De
 | Mod / rework layer (our goal, not in PCB Tracer) | ❌ | **P1**: mark parts/traces as "mod" (added reed switch, bodge wires); export as-built vs modified |
 
 Priorities agreed with the user: (1) exact mirrored via alignment with transparency — done; (2) live schematic while tracing — upstream has it; (3) editable board view for rework/additions — P1 mod layer next.
+
+## Live rooms + AI editor
+Open the app, **Live** → *Studio room* → room `bench` → Join (rejoins automatically after reload). First page in = host.
+Other devices (Windows bench PC, MacBook) join the same room name. Hermes edits with:
+`tools/hclive.py summary --room bench` then `tools/hclive.py ops plan.json --room bench`.
+Ops: `summary`, `footprints {q}`, `add_component {fpId,fpParams,ref?,value,x,y|near:{ref,dx_mm,dy_mm},side,rot,mod}`,
+`set {ref,value,part,newRef,rot,x,y,side,mod,pinNames,bom}`, `delete {ref|trace|via|note}`, `connect {pins:["R1.2","U1.VCC"],net?}`,
+`rename_net {from,to}`, `add_trace {from,to,points?,side?,net?,mod}`, `add_via {x,y,net?,pth?,mod}`, `note {ref|x,y,text}`, `chat {text}`, `point {ref|pin|x,y}`.
+No authentication: anyone on the LAN who can open the app can also drive a room — keep it on the home LAN.

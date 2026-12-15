@@ -1,0 +1,339 @@
+/* ===== hc-live.js — HouseControl fork: Studio live rooms + AI editor =====
+   1. Live rooms: plugs a WebSocket to the PCB RevEng container (/mp/ws) into upstream's
+      multiplayer as ONE peer. Everything upstream syncs (board, cursors, selections,
+      chat, image sharing, host rights) works unchanged — but there are no invite/reply
+      codes: every device on the LAN (Windows bench PC, MacBook, Studio) joins a named
+      room. The first page in a room is the host; if it leaves, the next one takes over.
+   2. AI editor: Hermes (or any script) POSTs /api/live/<room>/cmd {ops:[…], note}. The
+      server hands the ops to the HOST page, which executes them with the app's own
+      functions (footprint generator, net merge, undo), shows a magenta "Hermes AI"
+      cursor + edit dots + a chat line, and replies with per-op results. Every AI command
+      is one undo step ("AI: <note>"). The change then syncs to all other devices.
+   Ops: summary · footprints · add_component · set · delete · connect · rename_net ·
+        add_trace · add_via · note · chat · point
+   Coordinates are world px (the same space as summary's x/y); pin refs are "R1.2"
+   (ref.pinNumber) or "U1.VCC" (ref.pinName). */
+"use strict";
+const HCLive = {
+  ws: null, room: "", peer: null, wantOpen: false, _retry: 0,
+  LS: "hc.liveRoom",
+
+  url(room){
+    return (location.protocol === "https:" ? "wss://" : "ws://") + location.host +
+           "/mp/ws?room=" + encodeURIComponent(room) + "&name=" + encodeURIComponent(MP.name || "");
+  },
+  status(msg){ const el = document.getElementById("hclive-status"); if (el) el.textContent = msg; },
+
+  join(room){
+    room = (room || "bench").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "bench";
+    if (HCLive.ws) HCLive.leave(true);
+    if (MP.peers.length){ UI.toast("Leave the current P2P session first"); return; }
+    HCLive.room = room; HCLive.wantOpen = true;
+    localStorage.setItem(HCLive.LS, room);
+    HCLive.status("Connecting to room “" + room + "”…");
+    const ws = new WebSocket(HCLive.url(room));
+    HCLive.ws = ws;
+    ws.onmessage = (e) => HCLive.onRaw(e.data);
+    ws.onclose = () => {
+      if (HCLive.ws !== ws) return;
+      HCLive.ws = null;
+      if (HCLive.peer && HCLive.peer.dc && HCLive.peer.dc.onclose) HCLive.peer.dc.onclose();
+      HCLive.peer = null;
+      HCLive.refreshBtn();
+      if (HCLive.wantOpen){
+        const d = Math.min(15000, 1000 * Math.pow(2, HCLive._retry++));
+        HCLive.status("Disconnected — retrying in " + Math.round(d/1000) + " s");
+        setTimeout(() => { if (HCLive.wantOpen && !HCLive.ws) HCLive.join(HCLive.room); }, d);
+      }
+    };
+    ws.onopen = () => { HCLive._retry = 0; };
+  },
+  leave(keepPref){
+    HCLive.wantOpen = false;
+    if (!keepPref) localStorage.removeItem(HCLive.LS);
+    const ws = HCLive.ws; HCLive.ws = null;
+    if (HCLive.peer){ const p = HCLive.peer; HCLive.peer = null; try { mpDropPeer(p); } catch(e){} }
+    MP.isHost = false; MP._lastCore = null;
+    try { ws && ws.close(); } catch(e){}
+    HCLive.status("Not in a room.");
+    HCLive.refreshBtn();
+  },
+
+  /* fake RTCPeerConnection + RTCDataChannel backed by the socket */
+  attach(){
+    const ws = HCLive.ws;
+    const pc = { connectionState: "connected", close(){}, onconnectionstatechange: null };
+    const peer = mpAddPeer(pc);
+    const dc = {
+      get bufferedAmount(){ return ws.bufferedAmount; },
+      bufferedAmountLowThreshold: 0, onbufferedamountlow: null,
+      send(s){ if (ws.readyState === 1) ws.send(s); },
+      close(){},
+    };
+    mpBindDC(peer, dc);
+    HCLive.peer = peer;
+    dc.onopen();
+  },
+
+  onRaw(raw){
+    if (/^\{"t": ?"_/.test(raw)){
+      let m; try { m = JSON.parse(raw); } catch(e){ return; }
+      if (m.t === "_role"){
+        const first = !HCLive.peer;
+        MP.isHost = !!m.host;
+        if (first){
+          if (!MP.isHost) MP._lastCore = mpCoreString();   // guest: adopt the host's board
+          HCLive.attach();
+        } else if (m.promoted){
+          MP._lastCore = null;                               // new host: push our board out
+          UI.toast("Live: you are now the host of room “" + HCLive.room + "”");
+        }
+        HCLive.status((MP.isHost ? "Host" : "Guest") + " in room “" + m.room + "”" +
+                      (m.members ? " — " + m.members.length + " connected" : ""));
+        HCLive.refreshBtn(); mpRefreshUI();
+      } else if (m.t === "_joined"){
+        MP._lastCore = null; MP._imgSig.clear();             // newcomer gets the full board
+        UI.toast("Live: " + mpCleanName(m.name) + " joined");
+      } else if (m.t === "_left"){
+        const c = MP.cursors.get(m.from); if (c && c.el) c.el.remove();
+        MP.cursors.delete(m.from); MP.tabs.delete(m.from); mpClearRemoteSel(m.from); mpRenderTabDots();
+      } else if (m.t === "_aiops"){
+        HCLive.runAI(m);
+      }
+      return;
+    }
+    if (HCLive.peer && HCLive.peer.dc.onmessage) HCLive.peer.dc.onmessage({ data: raw });
+  },
+
+  refreshBtn(){
+    const b = document.getElementById("btn-mp");
+    if (b) b.classList.toggle("hclive-on", !!HCLive.peer);
+  },
+
+  /* ================= AI editor ================= */
+  who: { id: "hermes-ai", name: "Hermes AI", color: "#ff3df2" },
+  _touched: null,
+
+  pin(spec){
+    const m = /^([A-Za-z]+\d+[A-Za-z]*)\.(.+)$/.exec(String(spec || ""));
+    if (!m) throw new Error("bad pin ref '" + spec + "' (use REF.PIN, e.g. R1.2)");
+    const comp = allOf("components").find(c => c.ref === m[1]);
+    if (!comp) throw new Error("no component " + m[1]);
+    let i = comp.pins.findIndex(p => String(p.num) === m[2]);
+    if (i < 0) i = comp.pins.findIndex(p => (p.name || "").toUpperCase() === m[2].toUpperCase());
+    if (i < 0) throw new Error(m[1] + " has no pin " + m[2]);
+    const fpin = compFootprint(comp).pins[i];
+    return { comp, i, pin: comp.pins[i], pos: pinWorldPos(comp, fpin) };
+  },
+  comp(ref){
+    const c = allOf("components").find(c => c.ref === ref);
+    if (!c) throw new Error("no component " + ref);
+    return c;
+  },
+  netId(name){
+    if (name == null || name === "") return null;
+    const n = findNetByName(name) || findNetByName(String(name).toUpperCase()) || createNet(String(name));
+    return n.id;
+  },
+  /* join a list of net ids (+ optional name) into one; returns the surviving id */
+  joinNets(ids, name){
+    ids = [...new Set(ids.filter(x => x != null))];
+    let keep = name ? HCLive.netId(name) : (ids[0] ?? createNet().id);
+    for (const id of ids){ if (id !== keep){ const k = mergeNets(keep, id); if (k == null) throw new Error("refusing to short two protected nets (e.g. GND/VCC)"); keep = k; } }
+    return keep;
+  },
+  touch(key, x, y){ HCLive._touched.push({ key, x, y }); },
+  netName(id){ const n = getNet(id); return n ? n.name : null; },
+
+  OPS: {
+    summary(){
+      const b = activeBoard();
+      return {
+        board: b && b.name, pxPerMm: State.pxPerMm, unitsNote: "x/y are world px; mm = px / pxPerMm",
+        layers: (State.layers || []).map(l => ({ name: l.name, side: l.side, w: l.img && l.img.width, h: l.img && l.img.height })),
+        components: State.components.map(c => ({
+          ref: c.ref, value: c.value, part: c.part, fpId: c.fpId, fpParams: c.fpParams, side: c.side,
+          x: Math.round(c.x), y: Math.round(c.y), rot: c.rot, mod: !!c.mod,
+          pins: c.pins.map((p, i) => { let pos = null; try { pos = pinWorldPos(c, compFootprint(c).pins[i]); } catch(e){}
+            return { num: p.num, name: p.name || undefined, net: HCLive.netName(p.netId), x: pos && Math.round(pos.x), y: pos && Math.round(pos.y) }; }),
+        })),
+        nets: State.nets.map(n => n.name),
+        traces: State.traces.map(t => ({ id: t.id, side: t.side, net: HCLive.netName(t.netId), n: t.points.length, mod: !!t.mod })),
+        vias: State.vias.map(v => ({ id: v.id, x: Math.round(v.x), y: Math.round(v.y), net: HCLive.netName(v.netId), kind: v.kind })),
+        notes: (State.notes || []).map(n => ({ id: n.id, text: n.text })),
+        selection: UI.sel ? (UI.sel.comp ? { comp: UI.sel.comp.ref, pin: UI.sel.pinIdx != null ? UI.sel.comp.pins[UI.sel.pinIdx]?.num : undefined } : { type: UI.sel.type }) : null,
+      };
+    },
+    footprints(o){
+      const q = String(o.q || "").toLowerCase();
+      return Footprints.catalog.filter(d => !q || (d.id + " " + d.name).toLowerCase().includes(q)).slice(0, 60)
+        .map(d => ({ fpId: d.id, name: d.name, prefix: d.prefix, params: (d.params || []).map(p => ({ key: p.key, def: p.def, options: p.options, min: p.min, max: p.max })) }));
+    },
+    add_component(o){
+      const fp = generateFootprint(o.fpId, o.fpParams || {});
+      if (!fp) throw new Error("unknown fpId '" + o.fpId + "' (use op footprints)");
+      let x = o.x, y = o.y;
+      if (o.near){ const c = HCLive.comp(o.near.ref); x = c.x + (o.near.dx_mm || 0) * State.pxPerMm; y = c.y + (o.near.dy_mm || 0) * State.pxPerMm; }
+      if (!isFinite(x) || !isFinite(y)) throw new Error("x/y (world px) or near:{ref,dx_mm,dy_mm} required");
+      let ref = o.ref;
+      if (ref && refExists(ref)) throw new Error(ref + " already exists");
+      if (!ref) ref = nextRef(o.prefix || refPrefixFor(o.fpId, o.value));
+      registerRef(ref);
+      const comp = { id: nextId(), ref, value: o.value || "", part: o.part || "", fpId: o.fpId, fpParams: { ...fp.params },
+        kicad: o.kicad || fp.kicad || "", x, y, rot: o.rot || 0, side: o.side || "front", scale: 1, symOverride: null,
+        pins: fp.pins.map(f => ({ num: f.num, name: f.name || "", netId: null })) };
+      if (o.pinNames) for (const p of comp.pins) if (o.pinNames[p.num]) p.name = String(o.pinNames[p.num]);
+      if (o.mod || (typeof HCMod !== "undefined" && HCMod.on)) comp.mod = true;
+      State.components.push(comp);
+      if (o.autoConnect !== false && typeof autoConnectPins === "function") autoConnectPins(comp);
+      HCLive.touch("c" + comp.id, x, y);
+      return { ref, pins: comp.pins.map(p => p.num) };
+    },
+    set(o){
+      const c = HCLive.comp(o.ref);
+      if (o.newRef){ if (refExists(o.newRef)) throw new Error(o.newRef + " already exists"); c.ref = o.newRef; registerRef(o.newRef); }
+      for (const k of ["value", "part", "rot", "side", "x", "y"]) if (o[k] !== undefined) c[k] = o[k];
+      if (o.mod !== undefined){ if (o.mod) c.mod = true; else delete c.mod; }
+      if (o.pinNames) for (const p of c.pins) if (o.pinNames[p.num] !== undefined) p.name = String(o.pinNames[p.num]);
+      if (o.bom) c.bom = Object.assign(c.bom || {}, o.bom);
+      HCLive.touch("c" + c.id, c.x, c.y);
+      return { ref: c.ref };
+    },
+    delete(o){
+      if (o.ref){ const c = HCLive.comp(o.ref); State.components = State.components.filter(x => x !== c); if (typeof schForgetComp === "function") schForgetComp(c.id); }
+      else if (o.trace != null) State.traces = State.traces.filter(t => t.id !== o.trace);
+      else if (o.via != null) State.vias = State.vias.filter(v => v.id !== o.via);
+      else if (o.note != null) State.notes = State.notes.filter(n => n.id !== o.note);
+      else throw new Error("delete needs ref, trace, via or note");
+      pruneNets();
+      return { deleted: o.ref || o.trace || o.via || o.note };
+    },
+    connect(o){
+      const ps = (o.pins || []).map(HCLive.pin);
+      if (!ps.length) throw new Error("connect needs pins");
+      const id = HCLive.joinNets(ps.map(p => p.pin.netId), o.net);
+      for (const p of ps){ p.pin.netId = id; HCLive.touch("c" + p.comp.id, p.pos.x, p.pos.y); }
+      return { net: HCLive.netName(id), pins: o.pins };
+    },
+    rename_net(o){
+      const n = findNetByName(o.from);
+      if (!n) throw new Error("no net " + o.from);
+      if (!renameNet(n.id, o.to)) throw new Error("rename refused");
+      return { net: HCLive.netName(n.id) };
+    },
+    add_trace(o){
+      const a = o.from ? HCLive.pin(o.from) : null, b = o.to ? HCLive.pin(o.to) : null;
+      const pts = [];
+      if (a) pts.push({ x: a.pos.x, y: a.pos.y });
+      for (const p of (o.points || o.via || [])) pts.push({ x: +p.x, y: +p.y });
+      if (b) pts.push({ x: b.pos.x, y: b.pos.y });
+      if (pts.length < 2) throw new Error("trace needs from/to pins and/or ≥2 points");
+      const id = HCLive.joinNets([a && a.pin.netId, b && b.pin.netId], o.net);
+      if (a) a.pin.netId = id; if (b) b.pin.netId = id;
+      const t = { id: nextId(), side: o.side || (a ? a.comp.side : "front"), netId: id, points: pts, width: o.width || State.traceW };
+      if (o.mod || (typeof HCMod !== "undefined" && HCMod.on)) t.mod = true;
+      State.traces.push(t);
+      HCLive.touch("t" + t.id, pts[pts.length >> 1].x, pts[pts.length >> 1].y);
+      return { trace: t.id, net: HCLive.netName(id) };
+    },
+    add_via(o){
+      const v = { id: nextId(), x: +o.x, y: +o.y, netId: HCLive.netId(o.net), r: o.r || State.viaR,
+                  hole: o.pth ? Math.round(State.viaHole * 1.8) : State.viaHole, kind: o.pth ? "pth" : "via" };
+      if (o.mod || (typeof HCMod !== "undefined" && HCMod.on)) v.mod = true;
+      State.vias.push(v);
+      if (typeof anchorTracesUnderVia === "function") anchorTracesUnderVia(v);
+      HCLive.touch("v" + v.id, v.x, v.y);
+      return { via: v.id };
+    },
+    note(o){
+      let x = o.x, y = o.y;
+      if (o.ref){ const c = HCLive.comp(o.ref); x = c.x + 4 * State.pxPerMm; y = c.y - 4 * State.pxPerMm; }
+      const n = { id: nextId(), x, y, text: String(o.text || "").slice(0, 2000), color: o.color || "#ff9df8" };
+      State.notes.push(n);
+      HCLive.touch("n" + n.id, x, y);
+      return { note: n.id };
+    },
+    chat(o){ HCLive.say(o.text); return { ok: true }; },
+    point(o){
+      let x = o.x, y = o.y;
+      if (o.pin){ const p = HCLive.pin(o.pin); x = p.pos.x; y = p.pos.y; }
+      else if (o.ref){ const c = HCLive.comp(o.ref); x = c.x; y = c.y; }
+      HCLive.cursor(x, y);
+      return { x, y };
+    },
+  },
+  READONLY: new Set(["summary", "footprints", "chat", "point"]),
+
+  say(text){
+    text = mpCleanText(text); if (!text) return;
+    const m = { t: "chat", from: HCLive.who.id, name: HCLive.who.name, color: HCLive.who.color, text };
+    mpChatLine(m.name, m.color, text); mpChatPopup(m.name, m.color, text);
+    mpBroadcast(m);
+  },
+  cursor(x, y){
+    if (!isFinite(x) || !isFinite(y)) return;
+    const b = activeBoard();
+    const m = { t: "cur", from: HCLive.who.id, name: HCLive.who.name, color: HCLive.who.color, x, y,
+                side: (typeof mpMySide === "function") ? mpMySide() : undefined, bid: b && b.id };
+    mpCursorMsg(m); mpBroadcast(m);
+  },
+
+  runAI(m){
+    const results = [];
+    const ops = Array.isArray(m.ops) ? m.ops.slice(0, 200) : [];
+    const mutates = ops.some(o => o && !HCLive.READONLY.has(o.op));
+    HCLive._touched = [];
+    if (mutates) pushUndo("AI: " + (m.note || "edit").slice(0, 60));
+    for (const o of ops){
+      const fn = o && HCLive.OPS[o.op];
+      if (!fn){ results.push({ op: o && o.op, ok: false, error: "unknown op" }); continue; }
+      try { results.push({ op: o.op, ok: true, result: fn(o) }); }
+      catch(e){ results.push({ op: o.op, ok: false, error: String(e.message || e) }); }
+    }
+    if (mutates){
+      for (const t of HCLive._touched) mpMarkEdit(t.key, HCLive.who);
+      const last = HCLive._touched[HCLive._touched.length - 1];
+      if (last) HCLive.cursor(last.x, last.y);
+      if (m.note) HCLive.say(m.note);
+      if (typeof HCMod !== "undefined") HCMod.refreshBadge();
+      UI.refreshNets && UI.refreshNets(); UI.refreshInspector(); markDirty(); requestRender();
+      if (typeof schMarkDirty === "function") schMarkDirty();
+    }
+    if (HCLive.ws && HCLive.ws.readyState === 1)
+      HCLive.ws.send(JSON.stringify({ t: "_airesult", id: m.id, results }));
+  },
+
+  /* ---------- UI: section at the top of the Live (multiplayer) dialog ---------- */
+  injectUI(){
+    const css = document.createElement("style");
+    css.textContent = `#btn-mp.hclive-on{ box-shadow: inset 0 -3px 0 #ff3df2; }
+      .hclive-box{ border:1px solid #ff3df2; border-radius:6px; padding:8px; margin:6px 0 10px; }
+      .hclive-box input{ width:120px; } .hclive-box .muted{ opacity:.75; font-size:12px; margin-top:4px; }`;
+    document.head.appendChild(css);
+    const dlg = document.getElementById("mp-dialog");
+    const form = dlg && (dlg.querySelector("form") || dlg);
+    if (!form || document.getElementById("hclive-box")) return;
+    const box = document.createElement("div");
+    box.className = "hclive-box"; box.id = "hclive-box";
+    box.innerHTML = '<b>Studio room</b> — every device on the LAN and Hermes AI, no codes.<br>' +
+      'Room <input id="hclive-room" maxlength="40" autocomplete="off"> ' +
+      '<button type="button" id="hclive-join">Join</button> <button type="button" id="hclive-leave">Leave</button>' +
+      '<div id="hclive-status" class="muted">Not in a room.</div>' +
+      '<div class="muted">Hermes edits arrive as “Hermes AI” (magenta cursor, chat line, one undo step each).</div>';
+    const h = form.querySelector("h3, h2, header");
+    if (h && h.nextSibling) h.parentNode.insertBefore(box, h.nextSibling); else form.prepend(box);
+    const inp = box.querySelector("#hclive-room");
+    inp.value = localStorage.getItem(HCLive.LS) || "bench";
+    box.querySelector("#hclive-join").addEventListener("click", () => HCLive.join(inp.value));
+    box.querySelector("#hclive-leave").addEventListener("click", () => HCLive.leave(false));
+  },
+  install(){
+    HCLive.injectUI();
+    const ol = window.mpLeave;   // upstream "Leave" also leaves the room
+    window.mpLeave = function(){ const r = ol.apply(this, arguments); if (HCLive.ws) HCLive.leave(false); return r; };
+    const room = localStorage.getItem(HCLive.LS);
+    if (room) setTimeout(() => HCLive.join(room), 1500);   // rejoin after reload
+  },
+};
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => HCLive.install());
+else HCLive.install();

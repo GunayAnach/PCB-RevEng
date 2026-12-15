@@ -9,5 +9,5 @@ if [ ! -f "$CERT" ]; then
     -subj "/CN=pcb-retracer" \
     -addext "subjectAltName=DNS:localhost,DNS:pcb-retracer,IP:127.0.0.1${LAN_IP:+,IP:$LAN_IP}" >/dev/null 2>&1
 fi
-uvicorn app.main:app --host 0.0.0.0 --port 8780 --proxy-headers &
-exec uvicorn app.main:app --host 0.0.0.0 --port 8443 --ssl-keyfile "$KEY" --ssl-certfile "$CERT"
+# one process for both ports, so live rooms (/mp/ws) are shared between HTTP and HTTPS
+exec python -m app.serve
