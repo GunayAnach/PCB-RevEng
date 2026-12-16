@@ -265,8 +265,17 @@ function modWireContact(a, b){
 /* the copper points of a trace that can touch a pad/via: a wire only at its two ends */
 function traceContactPts(t){ return t.mod ? [t.points[0], t.points[t.points.length - 1]] : null; }
 
+/* real copper overlap of two stroked paths: centre lines closer than the half widths */
+function copperOverlap(a, b){
+  const r = ((a.width || 3) + (b.width || 3)) / 2;
+  const A = a.points.length > 1 ? a.points : [a.points[0], a.points[0]], B = b.points.length > 1 ? b.points : [b.points[0], b.points[0]];
+  for (let i = 0; i < A.length - 1; i++) for (let k = 0; k < B.length - 1; k++)
+    if (segSegDist(A[i], A[i + 1], B[k], B[k + 1]) <= r) return true;
+  return false;
+}
 function tracesOverlap(a, b){
   const w = modWireContact(a, b); if (w !== null) return w;
+  if (a.pen || b.pen) return copperOverlap(a, b);    // copper-pen areas join whatever copper they cover
   // a real geometric crossing
   for (let i=0; i<a.points.length-1; i++)
     for (let k=0; k<b.points.length-1; k++)
@@ -288,6 +297,7 @@ function tracesOverlap(a, b){
    close together — even with aligned endpoints — are never merged. */
 function tracesTouch(t1, t2){
   const w = modWireContact(t1, t2); if (w !== null) return w;
+  if (t1.pen || t2.pen) return copperOverlap(t1, t2);
   const tol = Math.max(2, Math.min((t1.width||3), (t2.width||3)) * 0.6);
   // actual crossings
   for (let i=0; i<t1.points.length-1; i++)

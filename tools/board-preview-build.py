@@ -39,6 +39,90 @@ def add_stackup(path, mask, silk):
     Path(path).write_text(txt.replace('(setup', '(setup ' + stack, 1))
 
 
+NETS = {}
+
+
+def net_of(b, name):
+    """KiCad net for a PCB RevEng net name ('' = no net)."""
+    name = str(name or '')[:80]
+    if not name:
+        return None
+    if name not in NETS:
+        n = k.NETINFO_ITEM(b, name)
+        b.Add(n)
+        NETS[name] = n
+    return NETS[name]
+
+
+def set_net(item, b, name):
+    n = net_of(b, name)
+    if n is not None:
+        item.SetNet(n)
+
+
+def capsule(a, z, r, steps=12):
+    """Outline (mm) of a round-ended stroke segment a→z of radius r, counter-clockwise."""
+    ax, ay = a; zx, zy = z
+    ang = math.atan2(zy - ay, zx - ax)
+    pts = []
+    for cx, cy, a0 in ((zx, zy, ang - math.pi / 2), (ax, ay, ang + math.pi / 2)):
+        for i in range(steps + 1):
+            t = a0 + math.pi * i / steps
+            pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
+    return pts
+
+
+def poly_union(polys):
+    out = k.SHAPE_POLY_SET()
+    for pts in polys:
+        one = k.SHAPE_POLY_SET()
+        one.NewOutline()
+        for x, y in pts:
+            one.Append(mm(x), mm(y))
+        try:
+            out.BooleanAdd(one)
+        except TypeError:                       # older KiCad: explicit fast mode
+            out.BooleanAdd(one, k.SHAPE_POLY_SET.PM_FAST)
+    out.Simplify() if hasattr(out, 'Simplify') else None
+    return out
+
+
+def add_planes(b, layers, planes):
+    """Copper-pen strokes → one copper zone per (side, net): a hand-painted ground /
+    power / antenna plane exactly where it was painted, already filled."""
+    groups = defaultdict(list)
+    for side, net, width, points in planes:
+        if side not in layers or not points:
+            continue
+        r = max(0.05, float(width) / 2)
+        segs = list(zip(points, points[1:])) or [(points[0], (points[0][0] + 1e-3, points[0][1]))]
+        for a, z in segs:
+            groups[(side, net)].append(capsule(a, z, r))
+    for (side, net), polys in groups.items():
+        area = poly_union(polys)
+        for i in range(area.OutlineCount()):
+            z = k.ZONE(b)
+            z.SetLayer(layers[side])
+            set_net(z, b, net)
+            # fill the zone's OWN outline: ZONE::SetOutline keeps the raw pointer, so a
+            # Python-owned SHAPE_POLY_SET is freed under it and Save() segfaults
+            zo = z.Outline()
+            zo.AddOutline(area.COutline(i))
+            for h in range(area.HoleCount(i)):
+                zo.AddHole(area.CHole(i, h))
+            one = k.SHAPE_POLY_SET(zo)
+            z.SetZoneName(f'pen {net or "no-net"} {side}')
+            z.SetMinThickness(mm(0.1))
+            z.SetLocalClearance(mm(0.2))
+            z.SetPadConnection(k.ZONE_CONNECTION_FULL)
+            z.SetAssignedPriority(1)
+            fill = k.SHAPE_POLY_SET(one)
+            fill.Fracture() if hasattr(fill, 'Fracture') else None
+            z.SetFilledPolysList(layers[side], fill)
+            z.SetIsFilled(True)
+            b.Add(z)
+
+
 def main():
     src, dest, library = sys.argv[1:]
     d = json.loads(Path(src).read_text())
@@ -64,18 +148,21 @@ def main():
         s.SetShape(k.SHAPE_T_SEGMENT)
         s.SetStart(a); s.SetEnd(z); s.SetWidth(mm(.05)); s.SetLayer(k.Edge_Cuts)
         b.Add(s)
-    for side, width, points in d['traces']:
+    for side, width, points, *rest in d['traces']:
         for a, z in zip(points, points[1:]):
             if a == z:
                 continue
             t = k.PCB_TRACK(b)
             t.SetLayer(layers[side]); t.SetStart(pt(*a)); t.SetEnd(pt(*z)); t.SetWidth(mm(width))
+            set_net(t, b, rest[0] if rest else '')
             b.Add(t)
-    for x, y, diameter, hole, start, end in d['vias']:
+    add_planes(b, layers, d.get('planes') or [])
+    for x, y, diameter, hole, start, end, *rest in d['vias']:
         v = k.PCB_VIA(b)
         through = start == 'front' and end == 'back'
         v.SetViaType(k.VIATYPE_THROUGH if through else k.VIATYPE_BLIND_BURIED)
         v.SetLayerPair(layers[start], layers[end]); v.SetPosition(pt(x, y)); v.SetWidth(mm(diameter)); v.SetDrill(mm(hole))
+        set_net(v, b, rest[0] if rest else '')
         b.Add(v)
     for side, outline in d['pours']:
         poly = k.SHAPE_POLY_SET()
@@ -126,6 +213,17 @@ def main():
         fp.SetReference(ref)
         fp.SetValue(str(c.get('value') or '')[:60])
         fp.Reference().SetVisible(show_labels); fp.Value().SetVisible(False)
+        silk_pos = c.get('silk')
+        if isinstance(silk_pos, list) and len(silk_pos) >= 4:
+            # the reference where it was placed in the editor (Silkscreen labels), at its size
+            sx, sy, srot, sh = (float(v) for v in silk_pos[:4])
+            ref_t = fp.Reference()
+            ref_t.SetPosition(pt(sx, sy))
+            ref_t.SetTextAngleDegrees(srot)
+            ref_t.SetTextSize(k.VECTOR2I(mm(sh), mm(sh)))
+            ref_t.SetTextThickness(mm(max(0.08, sh * 0.15)))
+            ref_t.SetVisible(show_labels and not (len(silk_pos) > 4 and silk_pos[4]))
+            ref_t.SetLayer(k.B_SilkS if back else k.F_SilkS)
         fp.SetDNP(bool(c['dnp']))
         if c['dnp'] or not show_models:
             fp.Models().clear()
@@ -133,7 +231,7 @@ def main():
             for item in list(fp.GraphicalItems()):
                 if item.GetLayer() in (k.F_SilkS, k.B_SilkS):
                     fp.Remove(item)
-        for num, x, y, w, h, shape, hole, plated in c['pads']:
+        for num, x, y, w, h, shape, hole, plated, *rest in c['pads']:
             pad = k.PAD(fp)
             pad.SetNumber(num)
             pad.SetPosition(pt(x,y)); pad.SetSize(pt(w,h)); pad.SetOrientationDegrees(-angle)
@@ -148,6 +246,7 @@ def main():
                     pad_layers.AddLayer(ly)
                 pad.SetLayerSet(pad_layers)
             fp.Add(pad)
+            set_net(pad, b, rest[0] if rest else '')
     if not b.Save(dest):
         raise RuntimeError('Failed to save render board')
     add_stackup(dest, mask, silk)

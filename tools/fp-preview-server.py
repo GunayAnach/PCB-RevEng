@@ -145,7 +145,10 @@ def render_board(body):
     zoom = max(0.2, min(6.0, float(view.get("zoom") or 1)))
     w, h = (max(200, min(2400, int(view.get(k) or d))) for k, d in (("w", 1200), ("h", 800)))
     quality = "high" if view.get("quality") == "high" else "basic"
-    glb = req.get("format") == "glb"
+    fmt = req.get("format")
+    glb = fmt == "glb"
+    if fmt == "kicad_pcb":
+        return build_board_file(req)
     key = hashlib.sha1(body + b"|board3d|v2").hexdigest()
     out = CACHE / (key + (".glb" if glb else ".png"))
     if out.is_file():
@@ -189,6 +192,20 @@ def render_board(body):
     return out
 
 
+def build_board_file(req):
+    """The editable KiCad board itself (.kicad_pcb), for opening in KiCad."""
+    td = Path(tempfile.mkdtemp(prefix="boardpcb-"))
+    env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
+               KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+    (td / "board.json").write_text(json.dumps(req.get("board") or {}))
+    pcb = td / "board.kicad_pcb"
+    r = subprocess.run([str(KPY), str(BOARD_BUILD), str(td / "board.json"), str(pcb), str(FP_DIR)],
+                       capture_output=True, text=True, timeout=180, env=env)
+    if r.returncode or not pcb.is_file():
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:200])
+    return pcb
+
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002
         pass
@@ -213,7 +230,11 @@ class H(http.server.BaseHTTPRequestHandler):
             out = render_board(self.rfile.read(n))
         except Exception as e:  # noqa: BLE001
             return self._send(500, f"render failed: {e}".encode()[:400], "text/plain")
-        self._send(200, out.read_bytes(), "model/gltf-binary" if out.suffix == ".glb" else "image/png")
+        ctype = {".glb": "model/gltf-binary", ".kicad_pcb": "application/x-kicad-pcb"}.get(out.suffix, "image/png")
+        body = out.read_bytes()
+        if out.suffix == ".kicad_pcb":
+            shutil.rmtree(out.parent, ignore_errors=True)
+        self._send(200, body, ctype)
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)

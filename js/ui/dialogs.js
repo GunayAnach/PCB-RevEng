@@ -249,6 +249,7 @@ UI.showContextMenu = (x, y, items) => {
     const b = document.createElement("div");
     b.className = "ctx-item" + (it.danger ? " danger" : "");
     b.textContent = it.label;
+    if (it.title) b.title = it.title;
     b.addEventListener("click", () => { UI.hideContextMenu(); it.action(); });
     m.appendChild(b);
   }

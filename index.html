@@ -43,6 +43,14 @@
       <button class="tool" data-tool="trace"     title="Draw trace / connect pins  [W]">&#8767;<span>Trace</span></button>
       <button class="tool" data-tool="via"       title="Place via  [V]">&#9673;<span>Via</span></button>
       <button class="tool" data-tool="cut"       title="Cut trace into two nets  [K]">&#9986;<span>Cut</span></button>
+      <button class="tool" data-tool="pen"       title="Copper pen — paint copper that should stay, like an etch-resist marker: ground, power or antenna planes. Each stroke is copper on the current Draw-on side and takes the net of the pad / via / trace it lands on (it absorbs same-net traces it covers); a stroke that would touch two different nets is refused and the clash flashes red. [ and ] change the size, Ctrl+Z removes the last stroke. Tip: tick Hide → Components to paint around parts. In KiCad each net's painted area becomes a copper zone (plane).">&#128397;<span>Pen</span></button>
+      <span id="pen-bar" hidden title="Copper pen settings">
+        <label class="tb-label" for="pen-size" title="Pen width in mm — also [ / ] while painting">Size</label>
+        <input type="range" id="pen-size" min="0.1" max="6" step="0.05" value="1" title="Pen width in mm — also [ / ] while painting">
+        <span id="pen-size-val" class="tb-label">1.00 mm</span>
+        <label class="tb-label" for="pen-net" title="Net for a stroke that touches no copper yet (e.g. GND). Leave empty to get a new net. A stroke that lands on copper always takes that copper's net.">Net</label>
+        <input id="pen-net" list="pen-net-list" placeholder="auto" size="7" title="Net for a stroke that touches no copper yet (e.g. GND). Leave empty to get a new net. A stroke that lands on copper always takes that copper's net.">
+      </span>
       <button class="tool" data-tool="note"      title="Sticky note — click the board to drop an annotation; its text shows on hover so it never obstructs the board">&#128221;<span>Note</span></button>
     </div>
 
@@ -163,6 +171,12 @@
           <label id="tgl-hidelabels" title="Hide labels — hide component reference designators &amp; values"><input type="checkbox" id="chk-hidelabels">Labels</label>
           <label id="tgl-hideimage" title="Hide all photo layers without changing their individual visibility"><input type="checkbox" id="chk-hideimage">Image</label>
         </span>
+        <span id="status-silk" title="Silkscreen: each part's reference printed at real size, the way it goes to KiCad and the 3D view">
+          <label title="Show silkscreen reference labels at real size. Turning this on hides the editor's floating Labels, and showing Labels turns this off. In Select: drag a label to move it (0.05 mm grid, Shift = free), R over a label turns it 90°."><input type="checkbox" id="chk-silk">Silkscreen</label>
+          <input type="number" id="silk-size" min="0.3" max="3" step="0.1" value="0.6" title="Silkscreen text height in mm (KiCad default 1.0; 0.6–0.8 suits 0402/0603 parts). Changing it re-fits every label you have not moved by hand.">
+          <span class="sh-label">mm</span>
+          <button type="button" id="silk-auto" title="Place silkscreen labels around their parts so they don't overlap each other, pads or bodies. Labels you moved by hand are kept; Shift-click re-places those too. Undoable.">Auto-place</button>
+        </span>
       </div>
       <div id="drop-hint">Drop front / back / inner layer photos here<br><small>…or use “+ Add” in the Layers panel</small></div>
     </div>
@@ -244,6 +258,7 @@
       <select id="pcb3d-silk"><option>White</option><option>Black</option><option>Yellow</option></select>
       <button type="button" id="pcb3d-render" title="Rebuild the 3D model from the current board">Rebuild</button>
       <button type="button" id="pcb3d-snap" title="Save the current 3D view as a PNG">Snapshot</button>
+      <button type="button" id="pcb3d-kicad" title="Download this board as a KiCad .kicad_pcb: outline, tracks and vias with their nets, pads, silkscreen references where you placed them, and every copper-pen area as a real copper zone (ground / power / antenna plane) of its net. Open it in KiCad's PCB editor; press B there to refill zones.">KiCad .kicad_pcb</button>
       <span id="pcb3d-status" class="panel-hint" role="status"></span>
     </div>
     <div id="pcb3d-wrap"></div>
@@ -1047,7 +1062,7 @@
 <script src="js/imagetiles.js?v=1"></script>
 <script src="js/view/core.js?v=96"></script>
 <script src="js/view/geom.js?v=92-pad1o"></script>
-<script src="js/view/hittest.js?v=95w"></script>
+<script src="js/view/hittest.js?v=95wp"></script>
 <script src="js/view/render.js?v=109"></script>
 <script src="js/view/draw.js?v=105-pad1-dnp"></script>
 <script src="js/view/overlays.js?v=97"></script>
@@ -1072,7 +1087,7 @@
 <script src="js/ui/nets.js?v=107"></script>
 <script src="js/ui/parts.js?v=108"></script>
 <script src="js/ui/inspector.js?v=122-ref2"></script>
-<script src="js/ui/dialogs.js?v=116"></script>
+<script src="js/ui/dialogs.js?v=116p"></script>
 <script src="js/ui/misc.js?v=114"></script>
 <script src="js/lcsc.js?v=1"></script>
 <script src="js/kicadsearch.js?v=52-hc4"></script>
@@ -1089,7 +1104,12 @@
 <script src="js/multiplayer.js?v=18-b2-px"></script>
 <script src="js/tour.js?v=2"></script>
 <script src="js/hc-canvas-input.js?v=1"></script>
-<script src="js/hc-3d.js?v=2"></script>
+<script src="js/hc-3d.js?v=3"></script>
+<style>#pen-bar{display:inline-flex;align-items:center;gap:4px;margin-left:4px}#pen-bar[hidden]{display:none}#pen-size{width:90px}#pen-net{width:6em}
+#status-silk{display:inline-flex;align-items:center;gap:4px;margin-left:8px}#silk-size{width:3.6em}</style>
+<script src="js/hc-pen.js?v=1"></script>
+<script src="js/hc-silk.js?v=2"></script>
+<script src="js/hc-tips.js?v=1"></script>
 <script type="module" src="js/hc-3d-view.js?v=8"></script>
 <script src="js/main.js?v=155-pxsr"></script>
 <script src="js/hc-autoalign.js?v=2"></script>

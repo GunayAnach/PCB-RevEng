@@ -31,12 +31,17 @@ const HC3D = {
       outline = [{x:x0-m,y:y0-m},{x:x1+m,y:y0-m},{x:x1+m,y:y1+m},{x:x0-m,y:y1+m}];
     }
     const copper = new Set(["front","back",...Array.from({length:10},(_,i)=>"inner"+(i+1))]);
+    const netName = id => (id != null && getNet(id)) ? getNet(id).name : "";
     const traces = hide.traces ? [] : State.traces
-      .filter(t => t.points.length > 1 && copper.has(t.side))
-      .map(t => [t.side, mm(t.width || State.traceW), t.points.map(P)]);
+      .filter(t => t.points.length > 1 && copper.has(t.side) && !t.pen && !t.mod)
+      .map(t => [t.side, mm(t.width || State.traceW), t.points.map(P), netName(t.netId)]);
+    // copper-pen strokes: the builder unions each (side, net) into one KiCad copper zone (plane)
+    const planes = hide.traces ? [] : State.traces
+      .filter(t => t.pen && t.points.length && copper.has(t.side))
+      .map(t => [t.side, netName(t.netId), mm(t.width), t.points.map(P)]);
     const vias = hide.vias ? [] : State.vias.map(v => {
       const { lo, hi, sides } = viaSpanIdx(v), d = 2 * (v.r || State.viaR);
-      return [mm(v.x), mm(v.y), mm(d), mm(Math.min(d * 0.9, 2 * (v.hole || State.viaHole))), sides[lo], sides[hi]];
+      return [mm(v.x), mm(v.y), mm(d), mm(Math.min(d * 0.9, 2 * (v.hole || State.viaHole))), sides[lo], sides[hi], netName(v.netId)];
     }).filter(v => copper.has(v[4]) && copper.has(v[5]));
     const pours = hide.traces ? [] : (State.hcPours || [])
       .filter(q => q.pts && q.pts.length >= 3 && copper.has(q.side))
@@ -47,16 +52,17 @@ const HC3D = {
       const model = /^[^:]+:[^:]+$/.test(name) ? name.split(":") : null;
       return {
         ref: c.ref, value: c.value || "", side: c.side, x: mm(c.x), y: mm(c.y), angle: c.rot || 0,
-        dnp: !!c.dnp, model,
-        pads: fp.pins.map(pin => {
+        dnp: !!c.dnp, model, silk: typeof HCSilk !== "undefined" ? HCSilk.exportOf(c) : null,
+        pads: fp.pins.map((pin, pi) => {
           const q = pinWorldPos(c, pin), tht = pin.shape === "circle" && pin.tht !== false;
           return [String(pin.num), mm(q.x), mm(q.y), +(pin.w * s).toFixed(4), +(pin.h * s).toFixed(4),
-                  pin.copperShape || pin.shape || "rect", tht ? +((pin.hole || pin.w * 0.6) * s).toFixed(4) : 0, pin.name !== "NPTH"];
+                  pin.copperShape || pin.shape || "rect", tht ? +((pin.hole || pin.w * 0.6) * s).toFixed(4) : 0, pin.name !== "NPTH",
+                  netName(c.pins[pi] && c.pins[pi].netId)];
         }),
       };
     });
     return {
-      layerCount: State.layerCount || 2, thickness: 1.6, outline: outline.map(P), traces, vias, pours, components,
+      layerCount: State.layerCount || 2, thickness: 1.6, outline: outline.map(P), traces, planes, vias, pours, components,
       options: { mask: $("#pcb3d-mask").value, silk: $("#pcb3d-silk").value,
                  hideComponents: !!hide.components, hideLabels: !!hide.labels },
     };
@@ -107,6 +113,17 @@ const HC3D = {
       const box = $("#pcb3d-hide-" + key); box.checked = !!hide[key];
       box.addEventListener("change", () => { const h = this.hidden(); h[key] = box.checked; save("hide", JSON.stringify(h)); this.later(0); });
     }
+    $("#pcb3d-kicad").addEventListener("click", async () => {
+      const status = $("#pcb3d-status"); status.textContent = "Building the KiCad board…";
+      try {
+        const res = await fetch("/api/board-3d", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                    body: JSON.stringify({ board: this.payload(), format: "kicad_pcb" }) });
+        if (!res.ok) throw new Error((await res.text()).slice(0, 220));
+        const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob());
+        a.download = ((State.projectName || (typeof activeBoard === "function" && activeBoard()?.name) || "board") + "").replace(/[^\w.-]+/g, "_") + ".kicad_pcb"; a.click();
+        status.textContent = "KiCad board downloaded · open it in KiCad's PCB editor (pen areas are copper zones: press B to refill)";
+      } catch (e){ status.textContent = "KiCad export failed: " + e.message; }
+    });
     $("#pcb3d-snap").addEventListener("click", () => {
       const V = window.HC3DView; if (!V?.model) return;
       const a = document.createElement("a"); a.href = V.snapshot(); a.download = "board-3d.png"; a.click();
