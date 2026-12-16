@@ -302,15 +302,15 @@ const HCPen = {
     if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase }; HCPen.live = null; }
     else HCPen.poly.pts = HCPen.insertPt(HCPen.poly.pts, w);
     if (!HCPen.poly.erase){ const p = HCPen.poly.pts; HCPen._liveT = 0; HCPen.liveEval(p.length >= 3 ? ["p", p] : ["s", HCPen.wpx(), p]); }
-    UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl/⌘ held and click to add; inside = cut in · release Ctrl/⌘ to fill · Esc cancels");
+    UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl/⌘ held and click to add the next corner (in order; inside the shape = cut in) · release Ctrl/⌘ to fill · Esc cancels");
     requestRender();
   },
-  insertPt(pts, w){
-    if (pts.length < 3) return pts.concat([w]);
-    let best = 0, bd = Infinity;
-    for (let i = 0; i < pts.length; i++){ const a = pts[i], b = pts[(i + 1) % pts.length], d = distToSeg(w.x, w.y, a, b); if (d < bd){ bd = d; best = i; } }
-    const out = pts.slice(); out.splice(best + 1, 0, w); return out;
-  },
+  /* points are added IN CLICK ORDER: the new point follows the last one and the shape
+     closes back to the first. (Inserting into the nearest edge made the preview jump between
+     edges when two edges were similarly close; a click inside the shape still cuts it in,
+     because the outline now runs in to that point and back out.) */
+  insertPt(pts, w){ return pts.concat([w]); },
+
   polyDone(){
     const P = HCPen.poly; HCPen.poly = null; HCPen.live = null; if (!P) return;
     const pts = P.pts.map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
