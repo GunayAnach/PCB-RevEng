@@ -785,33 +785,65 @@ function schDeOverlap(pos, geo, iters){
 
 /* Use one scale for the entire PCB so clearance cannot reorder distinct
    positions. Only parts sharing the same board XY need local offsets. */
+/* schematic rotation matching the part on the board (board rot is clockwise on screen) */
+function schRotFromBoard(c){ return ((Math.round(-(c.rot||0)/90)*90)%360+360)%360; }
+
 function schArrangePCB(geo, seedOnly=false){
   const comps = State.components.filter(c => geo.has(c.id));
   const pos = new Map();
   if (!comps.length) return pos;
   if (!seedOnly){
-    const groups = new Map(), gap = 4 * SCH_GRID;
-    for (const c of comps){
-      const g=geo.get(c.id), swap=schRotOf(c)%180!==0;
-      const key=c.x+":"+c.y;
-      if (!groups.has(key)) groups.set(key,{x:c.x, y:c.y, w:0, h:0, items:[]});
-      const q=groups.get(key), w=swap?g.bh:g.bw, h=swap?g.bw:g.bh;
-      q.w=Math.max(q.w,w); q.h+=h+(q.items.length?gap:0); q.items.push({c,h});
+    // Board-like placement: keep each symbol in the same direction from its
+    // neighbours as on the PCB, at the smallest scale that roughly clears them.
+    // Hand-placed symbols (schManual) are fixed anchors and never moved.
+    const gap=2*SCH_GRID;
+    const ext=c=>{const g=geo.get(c.id),r=schRotOf(c)%180!==0;return {w:(r?g.bh:g.bw)+gap,h:(r?g.bw:g.bh)+gap+2.5};};
+    const fixed=new Set(comps.filter(c=>c.schManual && Number.isFinite(c.schX)).map(c=>c.id));
+    const need=[];
+    for(const a of comps){
+      let best=[];
+      for(const b of comps){
+        if(a===b) continue;
+        const d=Math.hypot(a.x-b.x,a.y-b.y); if(d<1e-6) continue;
+        best.push([d,b]);
+      }
+      best.sort((u,v)=>u[0]-v[0]);
+      for(const [d,b] of best.slice(0,2)){
+        const ea=ext(a),eb=ext(b),dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
+        need.push(Math.min(dx>1e-6?(ea.w+eb.w)/2/dx:Infinity, dy>1e-6?(ea.h+eb.h)/2/dy:Infinity));
+      }
     }
-    const anchors=[...groups.values()];
-    let scale=1/(State.pxPerMm>0?State.pxPerMm:10);
-    for (let i=0;i<anchors.length;i++) for (let j=i+1;j<anchors.length;j++){
-      const a=anchors[i], b=anchors[j], dx=Math.abs(a.x-b.x), dy=Math.abs(a.y-b.y);
-      // Clear on at least one axis, leaving room for the pin-grid rounding.
-      scale=Math.max(scale, Math.min(dx ? ((a.w+b.w)/2+gap)/dx : Infinity,
-                                    dy ? ((a.h+b.h)/2+gap)/dy : Infinity));
+    need.sort((u,v)=>u-v);
+    const ppm=State.pxPerMm>0?State.pxPerMm:10;
+    let scale=need.length?need[Math.floor(need.length*.5)]:1/ppm;
+    if(!Number.isFinite(scale)) scale=1/ppm;
+    scale=Math.max(.3/ppm,Math.min(scale,40/ppm));
+    const x0=Math.min(...comps.map(c=>c.x)), y0=Math.min(...comps.map(c=>c.y));
+    let ox=30, oy=30;
+    if(fixed.size){
+      const f=comps.filter(c=>fixed.has(c.id));
+      ox=f.reduce((t,c)=>t+c.schX-(c.x-x0)*scale,0)/f.length;
+      oy=f.reduce((t,c)=>t+c.schY-(c.y-y0)*scale,0)/f.length;
     }
-    const x0=Math.min(...anchors.map(q=>q.x)), y0=Math.min(...anchors.map(q=>q.y));
-    for (const q of anchors){
-      const x=30+(q.x-x0)*scale;
-      let y=30+(q.y-y0)*scale-q.h/2;
-      q.items.sort((a,b)=>Number(a.c.side==='back')-Number(b.c.side==='back') || _refCmp(a.c.ref,b.c.ref));
-      for (const {c,h} of q.items){pos.set(c.id,{x,y:y+h/2}); y+=h+gap;}
+    for(const c of comps) pos.set(c.id, fixed.has(c.id)?{x:c.schX,y:c.schY}:{x:ox+(c.x-x0)*scale,y:oy+(c.y-y0)*scale});
+    // Resolve remaining overlaps by pushing along the line between centres,
+    // which keeps left/right/above/below relations from the board.
+    for(let it=0;it<160;it++){
+      let moved=false;
+      for(let i=0;i<comps.length;i++) for(let j=i+1;j<comps.length;j++){
+        const a=comps[i],b=comps[j],pa=pos.get(a.id),pb=pos.get(b.id),ea=ext(a),eb=ext(b);
+        const ox2=(ea.w+eb.w)/2-Math.abs(pb.x-pa.x), oy2=(ea.h+eb.h)/2-Math.abs(pb.y-pa.y);
+        if(ox2<=0||oy2<=0) continue;
+        moved=true;
+        let ux=b.x-a.x, uy=b.y-a.y; if(Math.hypot(ux,uy)<1e-6){ux=0;uy=1;}
+        const n=Math.hypot(ux,uy); ux/=n; uy/=n;
+        const push=Math.min(ox2/Math.max(Math.abs(ux),.2),oy2/Math.max(Math.abs(uy),.2))*.5+.05;
+        const fa=fixed.has(a.id), fb=fixed.has(b.id);
+        if(fa&&fb) continue;
+        const ka=fa?0:fb?1:.5, kb=fb?0:fa?1:.5;
+        pa.x-=ux*push*ka*2; pa.y-=uy*push*ka*2; pb.x+=ux*push*kb*2; pb.y+=uy*push*kb*2;
+      }
+      if(!moved) break;
     }
     return pos;
   }

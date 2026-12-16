@@ -3,6 +3,7 @@
 FROM kicad/kicad:10.0.8-full
 USER root
 COPY tools/fp-preview-server.py /opt/fp-preview-server.py
+COPY tools/board-preview-build.py /opt/board-preview-build.py
 ENV FP_CACHE=/cache/img FP_PORT=8791 XDG_CACHE_HOME=/cache/xdg
 RUN mkdir -p /cache/img /cache/xdg && chown -R kicad:kicad /cache
 USER kicad

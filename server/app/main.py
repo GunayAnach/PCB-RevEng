@@ -166,4 +166,18 @@ async def fp_preview(kind: str, name: str):
     return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "text/plain"), headers=hdr)
 
 
+@app.post("/api/board-3d")
+async def board_3d(request: Request):
+    body = await request.body()
+    if not 0 < len(body) <= 12_000_000:
+        raise HTTPException(413, "board description too large")
+    try:
+        async with httpx.AsyncClient(timeout=400) as c:
+            r = await c.post(f"{FP_PREVIEW}/board3d", content=body, headers={"Content-Type": "application/json"})
+    except httpx.HTTPError:
+        raise HTTPException(503, "KiCad 3D service is not running on the Studio")
+    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "text/plain"),
+                    headers={"Cache-Control": "no-store"})
+
+
 app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="app")

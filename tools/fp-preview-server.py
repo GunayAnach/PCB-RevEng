@@ -132,6 +132,48 @@ def render(kind, lib, bare):
     return out
 
 
+BOARD_BUILD = Path(__file__).with_name("board-preview-build.py")
+VIEWS = {"top", "bottom", "left", "right", "front", "back"}
+
+
+def render_board(body):
+    """Render a PCB RevEng board description with KiCad's own 3D renderer."""
+    req = json.loads(body)
+    view = req.get("view") or {}
+    side = view.get("side") if view.get("side") in VIEWS else "top"
+    rot = [max(-180.0, min(180.0, float(v))) for v in (view.get("rotate") or [0, 0, 0])[:3]]
+    zoom = max(0.2, min(6.0, float(view.get("zoom") or 1)))
+    w, h = (max(200, min(2400, int(view.get(k) or d))) for k, d in (("w", 1200), ("h", 800)))
+    quality = "high" if view.get("quality") == "high" else "basic"
+    key = hashlib.sha1(body + b"|board3d|v1").hexdigest()
+    out = CACHE / (key + ".png")
+    if out.is_file():
+        return out
+    with lock_for(key), tempfile.TemporaryDirectory(prefix="board3d-") as td:
+        if out.is_file():
+            return out
+        td = Path(td)
+        env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
+                   KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+        (td / "board.json").write_text(json.dumps(req.get("board") or {}))
+        pcb, png = td / "board.kicad_pcb", td / "board.png"
+        r = subprocess.run([str(KPY), str(BOARD_BUILD), str(td / "board.json"), str(pcb), str(FP_DIR)],
+                           capture_output=True, text=True, timeout=180, env=env)
+        if r.returncode:
+            raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:200])
+        cmd = [str(CLI), "pcb", "render", "-o", str(png), "-w", str(w), "-h", str(h), "--side", side,
+               "--zoom", f"{zoom:.2f}", "--quality", quality, "--background", "opaque", "--use-board-stackup-colors"]
+        if any(rot):
+            cmd += ["--rotate", ",".join(f"{v:.1f}" for v in rot)]
+        if view.get("perspective"):
+            cmd.append("--perspective")
+        r = subprocess.run(cmd + [str(pcb)], capture_output=True, text=True, timeout=300, env=env)
+        if r.returncode or not png.is_file():
+            raise RuntimeError("KiCad render failed: " + (r.stderr or r.stdout).strip()[-200:])
+        shutil.move(str(png), out)
+    return out
+
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002
         pass
@@ -145,6 +187,18 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != "/board3d":
+            return self._send(404, b"not found", "text/plain")
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 12_000_000:
+            return self._send(413, b"board description too large", "text/plain")
+        try:
+            out = render_board(self.rfile.read(n))
+        except Exception as e:  # noqa: BLE001
+            return self._send(500, f"render failed: {e}".encode()[:400], "text/plain")
+        self._send(200, out.read_bytes(), "image/png")
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)

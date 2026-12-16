@@ -32,6 +32,7 @@ const EditorTabs = {
     $("#bom-pane").style.display       = name === "bom"       ? "" : "none";
     $("#nets-pane").style.display      = name === "nets"      ? "" : "none";
     $("#projects-pane").style.display  = name === "projects"  ? "" : "none";
+    $("#pcb3d-pane").style.display     = name === "3d"        ? "" : "none";
     // leaving the schematic tab: kill the search-jump flash interval so it doesn't keep
     // firing renders at the hidden canvas for up to 5s
     if (name !== "schematic" && typeof Sch !== "undefined" && Sch._flashTimer){
@@ -43,7 +44,7 @@ const EditorTabs = {
       const el = $(sel); if (el) el.style.display = name === "visual" ? "" : "none";
     }
     $("#sch-top-tools").hidden = name !== "schematic";
-    for (const [sel, n] of [["#tab-visual","visual"],["#tab-schematic","schematic"],["#tab-bom","bom"],["#tab-nets","nets"],["#tab-projects","projects"]])
+    for (const [sel, n] of [["#tab-3d","3d"],["#tab-visual","visual"],["#tab-schematic","schematic"],["#tab-bom","bom"],["#tab-nets","nets"],["#tab-projects","projects"]])
       $(sel).classList.toggle("active", n === name);
     if (name === "visual"){ viewResize(); }
     else if (name === "schematic"){ Sch.enter(); }
@@ -53,6 +54,7 @@ const EditorTabs = {
     }
     else if (name === "nets"){ NetsTab.enter(); }
     else if (name === "projects"){ Projects.enter(); }
+    else if (name === "3d"){ HC3D.enter(); }
   },
 
   /* show/hide the Schematic tab with its Lab toggle (falling back to Visual if
@@ -69,6 +71,8 @@ const EditorTabs = {
     $("#tab-bom").addEventListener("click",       () => EditorTabs.show("bom"));
     $("#tab-nets").addEventListener("click",      () => EditorTabs.show("nets"));
     $("#tab-projects").addEventListener("click",  () => EditorTabs.show("projects"));
+    $("#tab-3d").addEventListener("click", () => EditorTabs.show("3d"));
+    HC3D.wire();
     EditorTabs.refreshLabTab();
     // F1…F5 switch tabs from anywhere (capture, ahead of the browser's F1 help /
     // F5 reload — Ctrl+R still reloads)
@@ -235,6 +239,7 @@ function schSymBounds(c, g){
 
 /* power nets draw as fixed symbols (GND bar / supply arrow) instead of ratlines */
 function schIsPowerNet(net){
+  if (net && /^N\$\d+$/.test(net.name)) return false;   // auto-named nets are ordinary nets until someone names them
   return !!net && (net.protected || /^(gnd|agnd|dgnd|vss|vee|vcc|vdd|vbat|[+-]?\d+(\.\d+)?v\d*)$/i.test(net.name));
 }
 function schIsGroundNet(net){ return !!net && /gnd|vss|vee/i.test(net.name); }
@@ -694,6 +699,7 @@ Sch.resize = () => {
   Sch.width = r.width; Sch.height = r.height; Sch.dpr = dpr;
 };
 
+Sch.hidden = () => { try { return JSON.parse(localStorage.getItem("pcbreveng.sch.hide")||"{}")||{}; } catch(e){ return {}; } };
 Sch.enter = () => {
   Sch.resize();
   Sch.invalidate();
@@ -909,14 +915,12 @@ Sch.render = () => {
 
   const conn = schConnectivity(comps, geo);
   // Ratlines are schematic routing guides, not evidence that the PCB net is open.
+  const hide = Sch.hidden();
   if ($("#sch-routing-guides").checked) schDrawRatlines(ctx, comps, geo, conn);
-  HCPcbWiring.drawWires(ctx, comps, geo);
-  schDrawWires(ctx, conn);
-  schDrawJunctions(ctx);
-  for (const c of comps) schDrawSymbol(ctx, c, geo.get(c.id));
-  schDrawPowerPins(ctx, comps, geo);
-  schDrawNetLabels(ctx, comps, geo);
-  HCPcbWiring.draw(ctx, comps, geo);
+  if (!hide.wires){ HCPcbWiring.drawWires(ctx, comps, geo); schDrawWires(ctx, conn); schDrawJunctions(ctx); }
+  if (!hide.components){ for (const c of comps) schDrawSymbol(ctx, c, geo.get(c.id)); schDrawPowerPins(ctx, comps, geo); }
+  if (!hide.nets) schDrawNetLabels(ctx, comps, geo); else Sch._labelRects = [];
+  if (!hide.pinrefs && !hide.components) HCPcbWiring.drawPinRefs(ctx, comps, geo);
   schDrawOffPage(ctx, comps, geo);
   schDrawWireDraft(ctx);
   if (typeof AlignObj !== "undefined") AlignObj.drawSch(ctx);
@@ -2346,7 +2350,7 @@ function schDrawSymbol(ctx, c, g){
   }
 
   // pin numbers / names stay upright — positions rotated/flipped, text not
-  const showText = s >= 1.6;
+  const showText = s >= 2.4;
   if (showText){
     const bothSides = new Set(g.pins.filter(Boolean).map(q => q.angle || 0)).size > 1;
     const boxFs = g.isBox ? schBoxNameFs(ctx, c, g) : 1.15;   // IC pin-name size: 1.15 mm, smaller only when the names would collide inside the (fixed-size) box
@@ -2354,7 +2358,7 @@ function schDrawSymbol(ctx, c, g){
       const pg = g.pins[i]; if (!pg) continue;
       const a = (pg.angle || 0) * Math.PI / 180;
       const eff = schPinEffAngle(c, pg);
-      if (!g.hideNums && s > 5){
+      if (!g.hideNums){
         const mid = schXf(c, pg.x + Math.cos(a)*pg.len/2, pg.y + Math.sin(a)*pg.len/2);
         ctx.fillStyle = "#8b96a5";
         ctx.font = (1.15 * s) + "px sans-serif";
@@ -2414,7 +2418,7 @@ function schDrawSymbol(ctx, c, g){
   // neighbour's texts.
   const { hw, hh } = schHalfExt(c, g);
   const be = g.isBox ? null : schBodyHalfExt(c, g);
-  if (showText){
+  if (showText && !Sch.hidden().labels){
     const vertical = schRotOf(c) % 180 !== 0;
     const val = c.value || c.part || "";
     ctx.fillStyle = stroke;
@@ -2507,6 +2511,7 @@ Sch.rotate = (c) => {
   if (!c) return;
   if (compSchMoveLocked(c)){ UI.toast(c.ref + " symbol is locked 🔒"); return; }
   pushUndo("rotate schematic symbol");
+  c.schManual = true;
   const touch = schTouchingPairs([c]);
   c.schRot = (schRotOf(c) + 90) % 360;
   schUpdateWiresFor(c);
@@ -2520,6 +2525,7 @@ Sch.flip = (c, vert) => {
   if (!c) return;
   if (compSchMoveLocked(c)){ UI.toast(c.ref + " symbol is locked 🔒"); return; }
   pushUndo("flip schematic symbol");
+  c.schManual = true;
   const touch = schTouchingPairs([c]);
   schFlipComp(c, vert);
   schUpdateWiresFor(c);
@@ -2544,6 +2550,7 @@ Sch.rotateGroup = (list) => {
   const movable = list.filter(c => !compSchMoveLocked(c));
   if (!movable.length) return false;
   pushUndo("rotate schematic selection");
+  for (const x of list) x.schManual = true;
   const touch = schTouchingPairs(movable);
   const { cx, cy } = schGroupCentre(list);
   for (const c of movable){
@@ -2567,6 +2574,7 @@ Sch.flipGroup = (list, vert) => {
   const movable = list.filter(c => !compSchMoveLocked(c));
   if (!movable.length) return false;
   pushUndo("flip schematic selection");
+  for (const x of list) x.schManual = true;
   const touch = schTouchingPairs(movable);
   const { cx, cy } = schGroupCentre(list);
   for (const c of movable){
@@ -3506,6 +3514,8 @@ Sch.wire = () => {
       if ((d.kind === "comp" || d.kind === "group") && d.touchPairs && d.touchPairs.length)
         schSpawnTouchWires(d.touchPairs);
       if (d.kind === "comp" || d.kind === "group")
+        for (const x of (d.kind === "comp" ? [d.comp] : d.group.map(it => it.c))) x.schManual = true;
+      if (d.kind === "comp" || d.kind === "group")
         schWarnForeignPinWires(d.kind === "comp" ? [d.comp] : d.group.map(it => it.c));
       Sch.render();                  // drop the drag highlight
     } else if (d.kind === "label" && !d.moved && d.armed){
@@ -3632,9 +3642,27 @@ Sch.wire = () => {
     e.stopImmediatePropagation();
   }, true);
 
-  const arrange = (mode, quick = false) => {
+  const arrange = (mode, quick = false, reset = false) => {
     if (mpDenied("editSchBom", "arrange schematic") || !State.components.length) return;
     if (mode === "ai"){ Sch.arrangeAI(); return; }
+    if (quick && mode === "pcb"){
+      pushUndo("AutoPosition schematic");
+      if (reset) for (const c of State.components) delete c.schManual;
+      for (const c of State.components) if (!c.schManual){ c.schRot = schRotFromBoard(c); c.schFlipH = false; c.schFlipV = false; }
+      const geo = (Sch.invalidate(), Sch.geo());
+      const pos = schArrange("pcb", geo);
+      let kept = 0;
+      for (const c of State.components){
+        if (c.schManual){ kept++; continue; }
+        const p = pos.get(c.id);
+        if (p){ c.schX = schSnap(p.x); c.schY = schSnap(p.y); }
+        schUpdateWiresFor(c);
+      }
+      $("#sch-routing-guides").checked = false;
+      Sch.setMode("select"); markDirty(); Sch.fit();
+      UI.toast("AutoPosition: board layout and orientation" + (kept ? " · " + kept + " hand-placed symbol" + (kept === 1 ? "" : "s") + " kept (Shift-click to reset them)" : "") + " — undoable");
+      return;
+    }
     // re-arranging moves every part, so any hand-drawn wires would be left dangling —
     // clear them, but warn first so the user can back out (undoable either way).
     const hadWires = State.schWires.length > 0;
@@ -3672,7 +3700,7 @@ Sch.wire = () => {
     UI.toast(c.ref+(c.schLockMove?" locked":" unlocked for schematic movement"));
   };
   $("#sch-arrange-go").addEventListener("click", () => arrange($("#sch-arrange").value));
-  $("#sch-auto-position").addEventListener("click", () => arrange("pcb", true));
+  $("#sch-auto-position").addEventListener("click", e => arrange("pcb", true, e.shiftKey));
   $("#sch-routing-guides").addEventListener("change", Sch.requestRender);
   $("#sch-fit").addEventListener("click", () => Sch.fit());
   $("#sch-wire").addEventListener("click", () => {
@@ -3682,6 +3710,17 @@ Sch.wire = () => {
   });
   $("#sch-pcb-check").addEventListener("click", () => HCPcbWiring.openReview());
   $("#sch-pcb-overlay").addEventListener("change", Sch.requestRender);
+  $("#sch-make-editable").addEventListener("click", () => HCPcbWiring.materialize());
+  const hideState = Sch.hidden();
+  for (const k of ["components","wires","nets","labels","pinrefs"]){
+    const box = $("#sch-hide-" + k); if (!box) continue;
+    box.checked = !!hideState[k];
+    box.addEventListener("change", () => {
+      const h = Sch.hidden(); h[k] = box.checked;
+      try { localStorage.setItem("pcbreveng.sch.hide", JSON.stringify(h)); } catch(e){}
+      Sch.render();
+    });
+  }
   $("#sch-export").addEventListener("click", () => {
     UI.openExport({ format: "sch", arrange: "manual" });   // this button always opens on the schematic as arranged here
   });

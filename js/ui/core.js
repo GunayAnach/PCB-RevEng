@@ -179,7 +179,7 @@ UI.defSizeMm = (key) => {
   const v = parseFloat(localStorage.getItem("pcbreveng.defSize." + key));
   return (v > 0 && v < 50) ? v : dflt;
 };
-UI.inspSetsDefault = () => localStorage.getItem("pcbreveng.inspSetsDef") === "on";
+UI.inspSetsDefault = () => localStorage.getItem("pcbreveng.inspSetsDef") !== "off";   // on by default: the last width you set is the one you keep drawing with
 /* a size was just typed into the inspector for a selected object → maybe adopt it as the
    default for new ones. kind: "via" | "hole" | "trace"; px: radius (via/hole) or width (trace) */
 UI.adoptInspSize = (kind, px) => {

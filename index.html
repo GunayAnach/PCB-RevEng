@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PCB RevEng - Reverse Engineering Workbench</title>
 
-<link rel="stylesheet" href="css/style.css?v=92">
+<link rel="stylesheet" href="css/style.css?v=93">
 
 </head>
 <body>
@@ -31,6 +31,7 @@
     <button type="button" id="tab-bom" class="ed-tab" title="Review and edit the parts list, including values and footprints.">BOM</button>
     <button type="button" id="tab-nets" class="ed-tab" title="Review the pads, vias, and traces connected to each net.">Nets</button>
     <button type="button" id="tab-projects" class="ed-tab" title="Open saved boards, manage versions, and choose where projects are backed up.">Projects</button>
+    <button type="button" id="tab-3d" class="ed-tab" title="See the assembled board as KiCad renders it: solder mask colour, silkscreen and 3D part bodies.">3D</button>
     <span id="active-project" style="display:none"></span>
   </div>
 
@@ -57,7 +58,7 @@
       <button id="btn-xray" title="X-ray overlay — show components &amp; traces from BOTH sides at once. Inactive-side copper is dimmed; if an X-ray image layer exists it is shown too. Drawing stays on the selected side.">X-ray</button>
       <button id="btn-split" title="Split view  [Y]  — Front (left) and Back (right) side by side, sharing one camera. The same board area lines up in both halves so you can correlate features across sides. Draw/select in either half.">Split</button>
       <button id="btn-ratsnest" title="Ratsnest airwires (click to cycle). Net: minimum-spanning tree over every same-net pad/via across all layers — hover/select a net to isolate it. Star: spokes from the selected pad/via to every pad it connects to.">Ratsnest</button>
-      <button id="btn-stack3d" title="3D layer stack — exploded pseudo-3D view of all copper layers and their through-hole connections">3D</button>
+      <button id="btn-stack3d" title="Vias 3D — exploded view of the copper layers and the through-hole connections between them">Vias 3D</button>
     </div>
 
     <div class="tb-group">
@@ -186,7 +187,7 @@
   <!-- ======= SCHEMATIC EDITOR (tab) ======= -->
   <div id="schematic-pane" style="display:none">
     <div id="sch-toolbar">
-      <button id="sch-auto-position" title="Keep PCB-relative positions by scaling the whole layout together; parts at the same spot are separated.">AutoPosition</button>
+      <button id="sch-auto-position" title="Place and orient symbols like the board view. Symbols you moved or rotated by hand stay put; Shift-click to reset them too.">AutoPosition</button>
       <button id="sch-compact" title="Fit a compact schematic while keeping PCB rows roughly grouped; does not move PCB parts">Compact layout</button>
       <label class="tb-label" for="sch-arrange">Arrange</label>
       <select id="sch-arrange" title="Auto-arrangement to apply — your manual positions are kept until you press Apply">
@@ -209,7 +210,14 @@
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 8px">
       <button type="button" id="sch-pcb-check" title="Recheck PCB copper and jump to pads that need review">Check PCB wiring</button>
       <label title="Draw schematic wires for verified PCB copper links without rewriting manual wires"><input type="checkbox" id="sch-pcb-overlay" checked> PCB-derived wires</label>
-      <span class="panel-hint">Green: linked through PCB copper · Amber: unverified or split · Red: conflicting copper</span>
+      <button type="button" id="sch-make-editable" title="Convert the PCB-derived wires into normal schematic wires you can select and drag">Make wires editable</button>
+      <span class="sh-label" title="Hide schematic elements to declutter (this browser only)">Hide:</span>
+      <label><input type="checkbox" id="sch-hide-components"> Components</label>
+      <label><input type="checkbox" id="sch-hide-wires"> Wires</label>
+      <label><input type="checkbox" id="sch-hide-nets"> Net names</label>
+      <label><input type="checkbox" id="sch-hide-labels"> Labels</label>
+      <label title="IC pin each passive pin connects to, e.g. U1:18"><input type="checkbox" id="sch-hide-pinrefs"> Pin refs</label>
+      <span class="panel-hint">Wire colours match Board View nets · dashed = split copper island</span>
     </div>
   </div>
 
@@ -219,6 +227,32 @@
     <div id="sch-pcb-issues" style="display:flex;flex-direction:column;align-items:start;gap:4px;max-height:50vh;overflow:auto"></div>
     <form method="dialog" class="dlg-buttons"><button>Close</button></form>
   </dialog>
+
+  <!-- ======= 3D BOARD (tab) ======= -->
+  <div id="pcb3d-pane" style="display:none">
+    <div id="pcb3d-toolbar" title="KiCad 3D view of the board. Viewing never changes the project.">
+      <span class="tb-label">View</span>
+      <button type="button" data-3d-view="iso">Iso</button>
+      <button type="button" data-3d-view="top">Top</button>
+      <button type="button" data-3d-view="bottom">Bottom</button>
+      <button type="button" data-3d-view="isoBack">Iso back</button>
+      <label class="tb-label" for="pcb3d-mask">Solder mask</label>
+      <select id="pcb3d-mask"><option>Green</option><option>Black</option><option>Blue</option><option>Red</option><option>Purple</option><option>White</option><option>Yellow</option></select>
+      <label class="tb-label" for="pcb3d-silk">Silkscreen</label>
+      <select id="pcb3d-silk"><option>White</option><option>Black</option><option>Yellow</option></select>
+      <label class="sch-chk" title="Ray-traced render: slower, nicer lighting"><input type="checkbox" id="pcb3d-high"> High quality</label>
+      <button type="button" id="pcb3d-render">Re-render</button>
+      <span id="pcb3d-status" class="panel-hint" role="status"></span>
+    </div>
+    <div id="pcb3d-wrap"><img id="pcb3d-img" alt="KiCad 3D render of the board"></div>
+    <div id="pcb3d-hidebar">
+      <span class="sh-label">Hide:</span>
+      <label title="Show the bare board without part bodies"><input type="checkbox" id="pcb3d-hide-components"> Components</label>
+      <label><input type="checkbox" id="pcb3d-hide-traces"> Traces</label>
+      <label title="Reference designators and part silkscreen"><input type="checkbox" id="pcb3d-hide-labels"> Labels (silkscreen)</label>
+      <label><input type="checkbox" id="pcb3d-hide-vias"> Vias</label>
+    </div>
+  </div>
 
   <!-- ======= BOM EDITOR (tab) ======= -->
   <div id="bom-pane" style="display:none">
@@ -1026,12 +1060,12 @@
 <script src="js/alignobj.js?v=2"></script>
 <script src="js/keymap.js?v=71"></script>
 <script src="js/resolver.js?v=49"></script>
-<script src="js/netlist.js?v=98-hc4"></script>
+<script src="js/netlist.js?v=98-hc5"></script>
 <script src="js/eagle.js?v=4"></script>
 <script src="js/easyeda.js?v=13"></script>
 <script src="js/gencad.js?v=5"></script>
 <script src="js/gerber.js?v=1-pad1-b1"></script>
-<script src="js/ui/core.js?v=112"></script>
+<script src="js/ui/core.js?v=113"></script>
 <script src="js/ui/layers.js?v=109"></script>
 <script src="js/ui/nets.js?v=107"></script>
 <script src="js/ui/parts.js?v=108"></script>
@@ -1043,8 +1077,8 @@
 <script src="js/fpdialog.js?v=72"></script>
 
 <script src="js/quickadd.js?v=22"></script>
-<script src="js/hc-pcb-wiring.js?v=3"></script>
-<script src="js/schematic.js?v=80"></script>
+<script src="js/hc-pcb-wiring.js?v=4"></script>
+<script src="js/schematic.js?v=82"></script>
 <script src="js/boards.js?v=16"></script>
 <script src="js/netstab.js?v=5"></script>
 <script src="js/projects.js?v=10"></script>
@@ -1053,6 +1087,7 @@
 <script src="js/multiplayer.js?v=18-b2"></script>
 <script src="js/tour.js?v=2"></script>
 <script src="js/hc-canvas-input.js?v=1"></script>
+<script src="js/hc-3d.js?v=1"></script>
 <script src="js/main.js?v=155"></script>
 <script src="js/hc-autoalign.js?v=2"></script>
 <script src="js/hc-mod.js?v=1"></script>
