@@ -234,7 +234,7 @@ def parts_db():
         return {}
 
 
-def jlc_search(q, page=1, size=25):
+def jlc_search(q, page=1, size=50):
     import urllib.request
     body = json.dumps({"keyword": q[:120], "currentPage": max(1, int(page)), "pageSize": max(1, min(50, int(size)))}).encode()
     req = urllib.request.Request(JLC_SEARCH, data=body, headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 PCB-RevEng"})
@@ -331,17 +331,24 @@ def jlc_photo(lcsc):
         return out
     ua = {"User-Agent": "Mozilla/5.0 (Macintosh) PCB-RevEng"}
     html = urllib.request.urlopen(urllib.request.Request(f"https://jlcpcb.com/partdetail/{lcsc}", headers=ua), timeout=25).read().decode("utf-8", "ignore")
-    urls = [u.replace("\\u0026", "&") for u in re.findall(r"https://[\w.-]+\.aliyuncs\.com/[^\"\s]*?\.(?:jpg|png)\?x-oss-[^\"\s,]*", html)]
+    # the page is a JS payload: "&" appears as \\u0026 (escaped once or twice); signatures are 64 hex
+    html = html.replace("\\\\u0026", "&").replace("\\u0026", "&")
+    urls = re.findall(r"https://[\w.-]+\.aliyuncs\.com/[^\"\s&?]*?\.(?:jpg|png)\?x-oss-[^\"\s,]*?x-oss-signature=[0-9a-f]{64}", html)
     urls.sort(key=lambda u: (0 if "-front." in u else 1 if "-package." in u else 2))
-    for u in urls:
+    best = b""
+    for u in list(dict.fromkeys(urls))[:6]:        # some are small thumbnails: keep the largest
         try:
-            data = urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=25).read()
-            if len(data) > 500:
-                out.write_bytes(data)
-                return out
+            data = urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=20).read()
         except Exception:  # noqa: BLE001
             continue
-    raise RuntimeError("no photo on the JLCPCB page")
+        if len(data) > len(best):
+            best = data
+        if len(best) > 20000:
+            break
+    if len(best) < 500:
+        raise RuntimeError("no photo on the JLCPCB page")
+    out.write_bytes(best)
+    return out
 
 
 # ---------- complete KiCad project (schematic + board + netlist + placement + libraries) ----------

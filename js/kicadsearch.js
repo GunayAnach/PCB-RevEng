@@ -294,8 +294,19 @@ function _kfJlc(input, q){
                       : { error: "could not reach the parts service (" + e.message + ") — click here to retry" });
   _kfJlcT = setTimeout(() => get(2).then(res => {
     if (!res.error){
-      // parts in stock first (JLC lists many zero-stock "JLCPCB Assembly" placeholders)
-      res.parts = res.parts.map((x, i) => [x, i]).sort((a, b) => ((b[0].stock > 0) - (a[0].stock > 0)) || a[1] - b[1]).map(a => a[0]);
+      // closest match first, then most stock (popular, cheap, actually available parts
+      // instead of old zero-stock placeholders)
+      const nz = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const nq = nz(q), toks = q.toLowerCase().split(/[\s,;/]+/).map(nz).filter(Boolean);
+      const tier = x => {
+        const m = nz(x.mpn), all = nz(x.mpn + " " + x.package + " " + x.desc + " " + x.brand);
+        if (m === nq || nz(x.lcsc) === nq) return 0;
+        if (m.startsWith(nq)) return 1;
+        if (m.includes(nq)) return 2;
+        const hit = toks.filter(t => all.includes(t)).length;
+        return hit === toks.length ? 3 : 4 + (toks.length - hit);
+      };
+      res.parts = res.parts.map(x => [x, tier(x)]).sort((a, b) => a[1] - b[1] || (b[0].stock || 0) - (a[0].stock || 0)).map(a => a[0]);
       _kfJlcCache.set(q, res);
     }
     _kfJlcRows(input, q, res);
