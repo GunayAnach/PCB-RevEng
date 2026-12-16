@@ -168,6 +168,14 @@ function exportGerberLayer(side){
       if (planes.some(pl => pl.netId !== v.netId && HCPlane.coversPt(pl, v.x, v.y, r)))
         planeOps.push({ clear: true, kind: "flash", dia: 2 * r / pxPerMm, x: v.x, y: v.y });
     }
+    // painted copper keeps HCPlane.edge() inside the board outline: clear the edge band and
+    // everything outside (region = big frame with the outline as a cut-in)
+    const o = planes.length && HCPlane.outline ? HCPlane.outline() : null;
+    if (o){
+      const B = 2000 * pxPerMm, fr = [{ x: -B, y: -B }, { x: B, y: -B }, { x: B, y: B }, { x: -B, y: B }, { x: -B, y: -B }];
+      planeOps.push({ clear: true, kind: "region", pts: fr.concat(o, [o[0], { x: -B, y: -B }]) });
+      planeOps.push({ clear: true, kind: "track", width: 2 * HCPlane.edge() / pxPerMm, pts: o.concat([o[0]]) });
+    }
     for (const c of State.components){
       const fp = compFootprint(c), s = c.scale || 1;
       c.pins.forEach((p, i) => { const f = fp.pins[i]; if (!f || !foreign(p.netId)) return;

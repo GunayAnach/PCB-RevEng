@@ -95,8 +95,8 @@ const HCFill = {
       ctx.globalCompositeOperation = "destination-out"; ctx.beginPath(); ctx.moveTo(G.poly[0].x, G.poly[0].y);
       for (const q of G.poly.slice(1)) ctx.lineTo(q.x, q.y); ctx.closePath(); ctx.fill();
       ctx.globalCompositeOperation = "source-over";
-      // keep the copper 0.3 mm inside the board edge
-      ctx.lineWidth = 0.6 * this.ppm(); ctx.stroke(); }
+      // keep the copper inside the board edge by the same distance as painted copper
+      ctx.lineWidth = 2 * HCPlane.edge(); ctx.stroke(); }
     this.drawCopper(ctx, side, id => id !== net, HCPlane.clearance());
     const m = this.alphaMask(ctx, G);
     if (extra) for (let i = 0; i < m.length; i++) if (extra[i]) m[i] = 1;

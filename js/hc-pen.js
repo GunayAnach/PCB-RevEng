@@ -94,6 +94,22 @@ const HCPlane = {
   },
 
   clearance(){ return 0.2 * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
+  /* copper never reaches the board edge: painted / filled copper keeps this distance inside
+     the outline (fab minimum is ~0.3 mm; KiCad's DRC gets the same copper-to-edge value) */
+  EDGE_MM: 0.3,
+  edge(){ return HCPlane.EDGE_MM * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
+  outline(){ const o = typeof HCBoard !== "undefined" && HCBoard.outlinePoly ? HCBoard.outlinePoly() : null; return o && o.length >= 3 ? o : null; },
+  /* erase everything outside the outline and within edge() of it from a world-space buffer */
+  clipToBoard(b){
+    const o = HCPlane.outline(); if (!o) return;
+    const e = HCPlane.edge(), B = 1e7;
+    b.save(); b.globalCompositeOperation = "destination-out"; b.fillStyle = b.strokeStyle = "#000";
+    b.beginPath(); b.rect(-B, -B, 2 * B, 2 * B); b.moveTo(o[0].x, o[0].y); for (const q of o.slice(1)) b.lineTo(q.x, q.y); b.closePath();
+    b.fill("evenodd");
+    b.beginPath(); b.moveTo(o[0].x, o[0].y); for (const q of o.slice(1)) b.lineTo(q.x, q.y); b.closePath();
+    b.lineWidth = 2 * e; b.lineJoin = "round"; b.stroke();
+    b.restore();
+  },
   bbox(pl){
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const sh of pl.shapes){ if (sh[0] === "e" || sh[0] === "x") continue;
@@ -161,6 +177,7 @@ const HCPlane = {
         else { b.closePath(); b.fill(); }
       }
       HCPlane.clearOthers(b, pl);
+      HCPlane.clipToBoard(b);
       b.globalCompositeOperation = "source-over";
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = (pl.side === aSide ? 0.82 : 0.22) * (typeof xrayDim === "function" ? xrayDim(pl.side) : 1);
@@ -380,7 +397,11 @@ const HCPen = {
     const L = HCPen.live, bad = !!(L && L.clash.length), blink = Math.floor(Date.now() / 250) % 2 === 0;
     const liveCol = bad ? "#ff3b3b" : L && L.primary != null ? netColor(L.primary) : "#e8e8e8";
     if (HCPen.pts){
+      // the paint preview stops at the board edge, as the copper will
+      const o = HCPlane.outline(); ctx.save();
+      if (o && !HCPen.erase){ ctx.beginPath(); ctx.moveTo(o[0].x, o[0].y); for (const q of o.slice(1)) ctx.lineTo(q.x, q.y); ctx.closePath(); ctx.clip(); }
       strokeOf(HCPen.pts, HCPen.wpx(), HCPen.erase ? "#000" : liveCol, HCPen.erase ? 0.55 : bad ? (blink ? 0.7 : 0.35) : 0.6);
+      ctx.restore();
     }
     if (HCPen.poly){
       const P = HCPen.poly, pts = HCPen.cursor ? HCPen.insertPt(P.pts, HCPen.cursor) : P.pts;

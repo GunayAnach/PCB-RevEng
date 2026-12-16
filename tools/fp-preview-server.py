@@ -363,7 +363,8 @@ def build_project(req):
         files["schematic"] = name + ".kicad_sch"
     (proj / (name + ".kicad_pro")).write_text(json.dumps({
         "meta": {"filename": name + ".kicad_pro", "version": 1},
-        "board": {"design_settings": {}}, "schematic": {}, "sheets": [], "text_variables": {}}, indent=2))
+        # copper-to-board-edge 0.3 mm: what the editor keeps painted copper / fills from the edge
+        "board": {"design_settings": {"rules": {"min_copper_edge_clearance": 0.3}}}, "schematic": {}, "sheets": [], "text_variables": {}}, indent=2))
     errs = []
 
     def cli(args, what):
