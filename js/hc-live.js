@@ -556,7 +556,12 @@ const HCLive = {
       requestRender(); return { ok: true };
     },
     reload(){   // pick up new fork code: flush autosave, then reload (room rejoins itself)
-      setTimeout(async () => { try { if (typeof autosaveTick === "function") await autosaveTick(); } catch(e){} location.reload(); }, 800);
+      setTimeout(async () => {
+        let saved = false;
+        try { if (typeof autosaveTick === "function"){ await autosaveTick(); await (Autosave.pendingWrite || Promise.resolve()); saved = !Autosave.dirty && !Autosave.error; } } catch(e){}
+        window.__hcSafeReload = saved;     // only skip the "leave page?" prompt when the board is safely saved
+        location.reload();
+      }, 800);
       return { reloading: true };
     },
     chat(o){ HCLive.say(o.text); return { ok: true }; },

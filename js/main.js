@@ -41,6 +41,7 @@ window.addEventListener("DOMContentLoaded", () => {
   // Backstop for an accidental tab/window close (Ctrl+W, the × button, a reload): the
   // browser shows its native "leave site?" prompt whenever the board has any content.
   window.addEventListener("beforeunload", e => {
+    if (window.__hcSafeReload) return;   // a requested reload after the autosave flushed (Live "reload")
     if (boardHasContent()){ e.preventDefault(); e.returnValue = ""; }
   });
   window.addEventListener("resize", viewResize);
