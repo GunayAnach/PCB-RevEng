@@ -145,6 +145,50 @@ const HCFill = {
     }
     region.set(d);
   },
+  /* KiCad-style edges. The raster only decides WHERE the pour goes; its edges against other
+     nets / the board edge must not be raster steps. So: (1) a 3x3 majority pass removes photo
+     speckle, (2) the region is grown ~0.25 mm INTO the blocked band around other nets' copper
+     and the board edge (never across it: the band is ≥ 0.6 mm wide) so its stair-stepped
+     border is hidden there, and (3) the exact round clearance (0.2 mm around every via circle,
+     pad ellipse / rectangle and curved trace) plus the 0.3 mm board-edge keep-out are then cut
+     geometrically when drawn, in Gerbers and by KiCad's zone filler. Photo-traced edges are
+     smoothed (Chaikin) so they read as drawn curves, not pixels. */
+  refine(G, region, blocked){
+    const W = G.gw, H = G.gh, n = W * H;
+    // majority filter (twice) inside the allowed area
+    for (let pass = 0; pass < 2; pass++){
+      const out = new Uint8Array(region);
+      for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++){
+        const c = j * W + i; if (blocked[c]) continue;
+        let s = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) s += region[c + dj * W + di];
+        out[c] = s >= 5 ? 1 : 0;
+      }
+      region.set(out);
+    }
+    // grow into the blocked keep-out band only (hidden under the geometric clearance cut)
+    const steps = Math.max(1, Math.round(0.25 * this.ppm() / G.s));
+    let cur = region;
+    for (let k = 0; k < steps; k++){
+      const nx = new Uint8Array(cur);
+      for (let c = 0; c < n; c++){
+        if (cur[c] || !blocked[c]) continue;
+        const i = c % W;
+        if ((i > 0 && cur[c - 1]) || (i < W - 1 && cur[c + 1]) || (c >= W && cur[c - W]) || (c + W < n && cur[c + W])) nx[c] = 1;
+      }
+      cur = nx;
+    }
+    return cur;
+  },
+  chaikin(pts, iters){
+    let p = pts;
+    for (let k = 0; k < iters; k++){
+      const o = [];
+      for (let i = 0; i < p.length; i++){ const a = p[i], b = p[(i + 1) % p.length];
+        o.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 }); }
+      p = o;
+    }
+    return p;
+  },
   /* outer outlines of the filled region (marching squares) → world polygons */
   outlines(G, region){
     const W = G.gw + 2, H = G.gh + 2, v = (i, j) => (i < 1 || j < 1 || i > G.gw || j > G.gh) ? 0 : region[(j - 1) * G.gw + (i - 1)];
@@ -173,7 +217,8 @@ const HCFill = {
     const minA = 0.25 * this.ppm() * this.ppm();
     // keep outer outlines only (depth 0); holes are other nets' copper, cut by clearance anyway
     return loops.filter(L => area(L) >= minA && !loops.some(o => o !== L && inPoly(o, L[0].x, L[0].y)))
-                .map(L => HCPen.simplify(L.concat([L[0]]), G.s * 0.6).slice(0, -1)).filter(L => L.length >= 3);
+                .map(L => { const sm = this.chaikin(L, 3);
+                  return HCPen.simplify(sm.concat([sm[0]]), G.s * 0.35).slice(0, -1); }).filter(L => L.length >= 3);
   },
 
   /* ---------- actions ---------- */
@@ -185,7 +230,8 @@ const HCFill = {
     if (blocked[sd]) return { error: "that spot is another net's copper (or too close to it / the board edge)" };
     this.flood(G, [sd], photo, blocked, allowed, region, this.tol());
     this.smooth(G, region, blocked);
-    return { G, region, photo: !!photo, cells: region.reduce((a, b) => a + b, 0) };
+    const cells = region.reduce((a, b) => a + b, 0);
+    return { G, region: this.refine(G, region, blocked), photo: !!photo, cells };
   },
   commitRegion(side, net, G, region, label, noUndo){
     const polys = this.outlines(G, region);
@@ -274,7 +320,7 @@ const HCFill = {
       if (cells < Math.max(1.5 * this.ppm() * this.ppm() / (G.s * G.s), 3 * own) || cells > total * 0.5) continue;
       this.smooth(G, region, blocked);
       if (!undone){ pushUndo("autofill all " + side); undone = true; }
-      const r = this.commitRegion(side, net, G, region, null, true);
+      const r = this.commitRegion(side, net, G, this.refine(G, region, blocked), null, true);
       if (r){ absorbed += r.absorbed; done.push(getNet(net).name); for (let i = 0; i < total; i++) if (region[i]) claimed[i] = 1; }
     }
     HCPen.after();
