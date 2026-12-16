@@ -164,7 +164,7 @@ const HCPlane = {
     if (buf.width !== cw || buf.height !== ch){ buf.width = cw; buf.height = ch; }
     const b = buf.getContext("2d"), m = ctx.getTransform(), aSide = effDrawSide();
     for (const pl of list){
-      if (!pl.shapes.length) continue;
+      if (!pl.shapes.length || (View.sideOff && View.sideOff[pl.side])) continue;
       if (typeof effXray === "function" && !effXray() && pl.side !== aSide && !View.split) { /* other side: faint */ }
       const sel = HCBoard.edit && HCBoard.edit.kind === "pour" && HCBoard.edit.id === pl.id;
       b.setTransform(1, 0, 0, 1, 0, 0); b.clearRect(0, 0, cw, ch); b.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
@@ -235,6 +235,8 @@ const HCPen = {
   },
   contacts(pl){
     const out = [];
+    // only copper that exists on the side being painted counts (vias and through-hole pads
+    // are on both sides; front-only traces / SMD pads never touch a back plane)
     for (const t of State.traces) if (t.points.length && HCPlane.touchTrace(pl, t)) out.push({ kind: "trace", obj: t, netId: t.netId });
     for (const v of State.vias) if (HCPlane.touchVia(pl, v)) out.push({ kind: "via", obj: v, netId: v.netId });
     for (const c of State.components){
@@ -369,7 +371,8 @@ const HCPen = {
     if (ev.clash.length){
       HCPen.flash = { items: ev.clash, until: Date.now() + 2500, shape };
       setTimeout(requestRender, 2600);
-      const what = h => h.kind === "pin" ? h.comp.ref + "." + h.obj.num : h.kind + " " + (h.obj.id != null ? "#" + h.obj.id : "");
+      const what = h => h.kind === "pin" ? h.comp.ref + "." + h.obj.num + (h.comp.side !== HCPen.side ? " through-hole pad, also on this side" : "")
+        : h.kind === "via" ? "via #" + h.obj.id + " (goes through to this side)" : h.kind + " " + (h.obj.id != null ? "#" + h.obj.id : "");
       (UI.warn || UI.toast)("Not painted: this " + (shape[0] === "p" ? "area" : "stroke") + " belongs to " + getNet(ev.primary).name + " but crosses " +
         [...new Set(ev.clash.map(h => getNet(h.netId).name + " (" + what(h) + ")"))].slice(0, 4).join(", ") +
         ". The crossed copper is flashing red: go around it, use a smaller pen ( [ ), or Alt-drag to erase.");

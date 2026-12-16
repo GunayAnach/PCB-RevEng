@@ -16,7 +16,7 @@ UI.refreshLayerList = () => {
     card.innerHTML = `
       <div class="layer-head">
         <button class="vis" title="Show / hide">${l.visible ? "👁" : "—"}</button>
-        <div class="name" title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
+        <div class="name" style="cursor:pointer;${(l.visible && !(View.sideOff||{})[l.side]) ? "" : "opacity:.5;text-decoration:line-through"}" data-tip="Click the name to hide / show this side: its photo AND its traces, painted copper and parts (the eye hides the photo only). Opacity still works." title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
         <button class="del" title="Remove layer" ${mpLock}>✕</button>
       </div>
       <div class="layer-row">
@@ -28,9 +28,29 @@ UI.refreshLayerList = () => {
       </div>
       <input type="range" class="op" min="0" max="100" value="${Math.round(l.opacity*100)}" title="Opacity">`;
     card.querySelector(".side-sel").value = l.side;
+    card.querySelector(".name").addEventListener("click", (e)=>{
+      // the side name toggles the whole section: photo + that side's traces / planes / parts
+      e.stopPropagation();
+      View.sideOff = View.sideOff || {};
+      const on = !(l.visible && !View.sideOff[l.side]);
+      for (const x of State.layers) if (x.side === l.side) x.visible = on;
+      View.sideOff[l.side] = !on;
+      UI.refreshLayerList(); requestRender();
+      UI.toast((SIDE_LABELS[l.side] || l.side) + (on ? " shown (photo and its copper)" : " hidden (photo and its copper)"));
+    });
     card.addEventListener("click", (e)=>{
       if (e.target.closest("button,select,input,label")) return;
-      UI.activeLayerId = l.id; UI.refreshLayerList();
+      UI.activeLayerId = l.id;
+      // selecting a side shows only that side (photo + copper); the other side's eye, name
+      // and opacity stay usable to bring it back for blending. X-ray / split keep both.
+      if (!View.split && !(typeof effXray === "function" && effXray()) && l.side){
+        View.sideOff = View.sideOff || {};
+        for (const x of State.layers){ if (x.side === l.side) x.visible = true; else if (x.side === "front" || x.side === "back") x.visible = false; }
+        for (const s of ["front", "back"]) View.sideOff[s] = (s !== l.side && (l.side === "front" || l.side === "back"));
+        View.sideOff[l.side] = false;
+        requestRender();
+      }
+      UI.refreshLayerList();
       if (typeof markDirty === "function") markDirty();   // persist the new active layer for reload
       UI.setDrawSide(l.side); // selecting the back image switches drawing to Back, etc.
       UI.autoXrayForLayer(l); // selecting the X-ray image turns on X-ray view
@@ -98,7 +118,10 @@ UI.refreshLayerList = () => {
           } },
       ]);
     });
-    card.querySelector(".op").addEventListener("input", (e)=>{ l.opacity = e.target.value/100; requestRender(); });
+    card.querySelector(".op").addEventListener("input", (e)=>{
+      l.opacity = e.target.value/100;
+      if (!l.visible){ l.visible = true; card.querySelector(".vis").textContent = "👁"; }   // dragging the slider brings a hidden photo back to blend
+      requestRender(); });
     list.appendChild(card);
   }
   UI.refreshXrayBtn();

@@ -28,6 +28,7 @@ function effXray(){
    side (inner layers included — an SMD part on front is not "active" on Inner 1);
    X-ray view shows everything; on any other side only its through-hole pads remain */
 function compBodyVisible(c){
+  if (View.sideOff && View.sideOff[c.side]) return false;
   return State.compView !== "side" || effXray() || c.side === effDrawSide();
 }
 
@@ -36,6 +37,7 @@ function compBodyVisible(c){
    (hit-testing, vertex handles, cut/edit all key off traceVisible). */
 function traceVisible(t){
   if (View.hideTraces) return false;
+  if (View.sideOff && View.sideOff[t.side]) return false;      // that side's section is hidden in the layer panel
   return State.traceView !== "active" || effXray() || t.side === effDrawSide();
 }
 
