@@ -13,7 +13,7 @@ run(`
     {id:1, ref:'U1', x:312, y:174}, {id:2, ref:'L1', x:75, y:-417},
     {id:3, ref:'Y1', x:132, y:448}, {id:4, ref:'J1', x:55, y:440, schRot:90}
   ] };
-  const geo = new Map([[1,{bw:40,bh:42}],[2,{bw:12,bh:10}],[3,{bw:8,bh:6}],[4,{bw:8,bh:30}]]);
+  const geo = new Map([[1,{w:40,h:42,isBox:true}],[2,{w:12,h:10}],[3,{w:8,h:6}],[4,{w:8,h:30}]]);
   const pos = schArrange('pcb', geo);
   const u=pos.get(1), l=pos.get(2), y=pos.get(3);
   assert(l.y<u.y && y.x<u.x, 'coil must stay above and crystal left of the IC');
@@ -21,7 +21,7 @@ run(`
   for (const a of State.components) for (const b of State.components){
     if (a.id>=b.id) continue;
     const g=geo.get(a.id), h=geo.get(b.id), q=pos.get(a.id), v=pos.get(b.id);
-    const size=(c,z)=>schRotOf(c)%180 ? [z.bh,z.bw] : [z.bw,z.bh];
+    const size=(c,z)=>schRotOf(c)%180 ? [z.h,z.w] : [z.w,z.h];
     const [aw,ah]=size(a,g), [bw,bh]=size(b,h);
     assert(Math.abs(q.x-v.x)>=(aw+bw)/2 || Math.abs(q.y-v.y)>=(ah+bh)/2, 'rotated bodies overlap');
   }
@@ -34,5 +34,9 @@ run(`
   const kept=schArrange('pcb',geo);
   assert(Math.abs(kept.get(1).x-100)<SCH_GRID && Math.abs(kept.get(1).y-80)<SCH_GRID, 'manual position kept');
   assert(kept.get(2).x>kept.get(1).x, 'unmoved part follows board direction from the fixed anchor');
+  State.components=[{id:1,ref:'U1',x:0,y:0,schX:0,schY:0},{id:2,ref:'L1',x:0,y:0,schX:0,schY:-300},{id:3,ref:'Y1',x:0,y:0,schX:-300,schY:0}];
+  const cp=schArrange('compact',geo);
+  assert(cp.get(2).y<cp.get(1).y && cp.get(3).x<cp.get(1).x, 'compact keeps the current relative positions');
+  assert(Math.hypot(cp.get(2).x-cp.get(1).x,cp.get(2).y-cp.get(1).y)<100, 'compact pulls parts together');
 `);
-console.log('PASS: PCB-relative directions, compact scale, manual anchors, rotated clearance, stacked parts');
+console.log('PASS: PCB-relative directions, compact scale, manual anchors, rotated clearance, stacked parts, compact keeps layout');

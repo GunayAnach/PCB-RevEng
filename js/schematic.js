@@ -132,7 +132,7 @@ function schS2Y(sy){ return (sy - Sch.panY) / Sch.zoom; }
 
 /* auto net labels on/off (toolbar checkbox, retained) */
 function schAutoLabelsOn(){
-  try { return localStorage.getItem("pcbreveng.sch.autoLabels") !== "off"; } catch(e){ return true; }
+  try { return localStorage.getItem("pcbreveng.sch.autoLabels") === "on"; } catch(e){ return false; }
 }
 
 Sch.invalidate = () => { Sch._geo = null; };
@@ -1246,7 +1246,8 @@ function schDrawWires(ctx, conn){
     const aOn = !!w.a || !!schWireOnPoint(pts[0], w, sameNet);
     const bOn = !!w.b || !!schWireOnPoint(pts[pts.length-1], w, sameNet);
     const good = aOn && bOn && (!wn || (stat.get(wn) || { complete: true }).complete);
-    ctx.strokeStyle = sel ? "#4da3ff" : (good ? SCH_WIRE_OK : SCH_WIRE_BAD);
+    const netCol = (wn != null && getNet(wn)?.color) || SCH_WIRE_OK;
+    ctx.strokeStyle = sel ? "#4da3ff" : (good ? netCol : SCH_WIRE_BAD);
     ctx.lineWidth = sel ? 2.4 : 1.6;
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.beginPath();
@@ -1258,7 +1259,7 @@ function schDrawWires(ctx, conn){
       const X = schX2S(p.x), Y = schY2S(p.y);
       ctx.beginPath(); ctx.arc(X, Y, 2.2, 0, Math.PI*2);
       if (anchored) ctx.fill();
-      else { ctx.strokeStyle = SCH_WIRE_BAD; ctx.lineWidth = 1.4; ctx.stroke(); ctx.strokeStyle = sel ? "#4da3ff" : (good ? SCH_WIRE_OK : SCH_WIRE_BAD); }
+      else { ctx.strokeStyle = SCH_WIRE_BAD; ctx.lineWidth = 1.4; ctx.stroke(); ctx.strokeStyle = sel ? "#4da3ff" : (good ? netCol : SCH_WIRE_BAD); }
     };
     endDot(pts[0], aOn);
     endDot(pts[pts.length-1], bOn);
@@ -2164,6 +2165,19 @@ function schPointOnPath(p, pts){
 }
 
 /* wire + segment index under a screen point (for click-select and segment dragging) */
+/* an interior corner of a wire within tol screen px (ends are handled by schWireEndHit) */
+function schWireVertexHit(sx, sy){
+  const tol = 6;
+  for (let k = State.schWires.length - 1; k >= 0; k--){
+    const pts = State.schWires[k].points;
+    for (let i = 1; i < pts.length - 1; i++){
+      const dx = schX2S(pts[i].x) - sx, dy = schY2S(pts[i].y) - sy;
+      if (dx*dx + dy*dy <= tol*tol) return { w: State.schWires[k], idx: i };
+    }
+  }
+  return null;
+}
+
 function schWireSegHit(sx, sy){
   const tol = 5;
   let best = null;                                   // nearest segment within tol (ties → topmost wire)
@@ -2372,7 +2386,8 @@ function schDrawSymbol(ctx, c, g){
         const pn = c.pins[i];
         const net = pn.netId ? getNet(pn.netId) : null;
         const fromName = !!pn.name && (g.isConn || !g.hideNames);
-        const text = fromName ? pn.name : (schIsPowerNet(net) ? net.name : "");
+        const role = !fromName && !schIsPowerNet(net) && g.isBox ? HCPcbWiring.pinRole(c, i) : "";
+        const text = fromName ? pn.name : (schIsPowerNet(net) ? net.name : role);
         if (text){
           const conn = !!g.isConn;
           const bodyW = Math.max(1.5, g.w - (conn ? 2 * pg.len : 0));
@@ -2380,7 +2395,7 @@ function schDrawSymbol(ctx, c, g){
           let fs = (fromName && !conn) ? boxFs : Math.min(0.95, avail / (text.length * 0.55));
           if (fromName && !conn) fs = boxFs; else fs = Math.max(0.55, fs);
           const inn = schXf(c, pg.x + Math.cos(a)*(pg.len + (conn ? 0.2 : 0.6)), pg.y + Math.sin(a)*(pg.len + (conn ? 0.2 : 0.6)));
-          ctx.fillStyle = fromName ? "#aeb7c2" : "rgba(111,146,184,0.9)";
+          ctx.fillStyle = fromName ? "#aeb7c2" : role ? (role === "IO" ? "rgba(150,160,175,0.75)" : "rgba(255,196,120,0.95)") : "rgba(111,146,184,0.9)";
           ctx.font = Math.max(7,fs*s) + "px sans-serif";
           const off = (conn ? -0.25 : 0.4) * s;
           if (eff === 90 || eff === 270){
@@ -2604,7 +2619,8 @@ Sch.setMode = (mode) => {
   const btn = $("#sch-wire");
   if (btn) btn.classList.toggle("active", mode === "wire");
   $("#sch-select").classList.toggle("active",mode==="select");
-  if (Sch.canvas) Sch.canvas.style.cursor = mode === "wire" ? "crosshair" : "default";
+  $("#sch-bend")?.classList.toggle("active",mode==="bend");
+  if (Sch.canvas) Sch.canvas.style.cursor = mode === "wire" ? "crosshair" : mode === "bend" ? "copy" : "default";
   if (mode !== "wire") schStopEdgeScroll();
   Sch.render();
 };
@@ -2822,6 +2838,14 @@ Sch.onMove = (p, e) => {
 
   const d = Sch.drag;
   if (d){
+    if (d.kind === "pcblabel"){
+      if (!d.armed){ pushUndo("move net name"); d.armed = true; }
+      d.net.schLabel = { x: mx, y: my }; d.moved = true; Sch.render(); return;
+    }
+    if (d.kind === "wirevert"){
+      if (!d.armed){ pushUndo("move wire corner"); d.armed = true; }
+      d.w.points[d.idx] = { x: schSnap(mx), y: schSnap(my) }; d.moved = true; Sch.render(); return;
+    }
     if (d.kind === "marquee"){
       d.moved = true;
       d.x = mx; d.y = my;
@@ -3333,6 +3357,40 @@ Sch.wire = () => {
       }
     }
 
+    // net name on a wire: drag it along its wire
+    const nl = HCPcbWiring.hitLabel(p.x, p.y);
+    if (nl && Sch.mode !== "bend"){
+      Sch.drag = { kind: "pcblabel", net: nl.net, armed: false, moved: false };
+      return;
+    }
+    // a PCB-derived wire becomes a normal editable wire the moment you grab it
+    if (!schWireSegHit(p.x, p.y)){
+      const cb = Sch.hit(mx, my);
+      if (!(cb && schPtInBody(cb, mx, my))){
+        const nid = HCPcbWiring.hitDerived(mx, my);
+        if (nid != null && HCPcbWiring.materialize(nid, true)) UI.toast("Wire is now editable — drag segments or corners; Bend [B] adds corners");
+      }
+    }
+    // corners: drag in Select or Bend mode; Bend adds a corner where you click a wire
+    const vh = schWireVertexHit(p.x, p.y);
+    if (vh){
+      Sch.selWire = vh.w; Sch.selWires = schConnectedWires(vh.w); Sch.selSeg = null; UI.select(null);
+      Sch.drag = { kind: "wirevert", w: vh.w, idx: vh.idx, armed: false, moved: false };
+      Sch.render(); return;
+    }
+    if (Sch.mode === "bend"){
+      const bs = schWireSegHit(p.x, p.y);
+      if (bs){
+        pushUndo("bend wire");
+        const q = { x: schSnap(mx), y: schSnap(my) };
+        bs.w.points.splice(bs.i + 1, 0, q);
+        Sch.selWire = bs.w; Sch.selWires = schConnectedWires(bs.w); UI.select(null);
+        Sch.drag = { kind: "wirevert", w: bs.w, idx: bs.i + 1, armed: true, moved: false };
+        markDirty(); Sch.render();
+      } else UI.toast("Bend: click on a wire to add a corner");
+      return;
+    }
+
     const endHit = schWireEndHit(p.x, p.y);
     if (endHit){
       const cOver = Sch.hit(mx, my);
@@ -3433,7 +3491,12 @@ Sch.wire = () => {
     if (!Sch.drag) return;
     const d = Sch.drag;
     Sch.drag = null;
-    if (d.kind === "pan"){ cv.style.cursor = Sch.mode === "wire" ? "crosshair" : "default"; return; }
+    if (d.kind === "pan"){ cv.style.cursor = Sch.mode === "wire" ? "crosshair" : Sch.mode === "bend" ? "copy" : "default"; return; }
+    if (d.kind === "pcblabel" || d.kind === "wirevert"){
+      if (d.moved){ if (d.kind === "wirevert") d.w.points = schCleanPoints(d.w.points); markDirty(); }
+      else if (d.armed && d.kind === "pcblabel") cancelUndo();
+      Sch.render(); return;
+    }
     if (d.kind === "marquee"){
       if (d.moved){
         const lx = Math.min(d.sx, d.x), hx = Math.max(d.sx, d.x);
@@ -3552,6 +3615,8 @@ Sch.wire = () => {
   cv.addEventListener("dblclick", (e) => {
     const p = pt(e);
     if (Sch.mode === "wire"){ Sch.finishWire(null); return; }   // end a wire mid-air (stays red)
+    const vx = schWireVertexHit(p.x, p.y);
+    if (vx){ pushUndo("remove wire corner"); vx.w.points.splice(vx.idx, 1); vx.w.points = schCleanPoints(vx.w.points); markDirty(); Sch.render(); return; }
     const lab = schLabelHit(p.x, p.y);
     if (lab){ Sch.editLabel(lab); return; }
     const mx = schS2X(p.x), my = schS2Y(p.y);
@@ -3611,7 +3676,11 @@ Sch.wire = () => {
       UI.toast(Sch.mode === "wire"
         ? "Wire mode — start on a pin, click corners (90° snapped), end on a same-net pin. R flips H/V-first, Esc exits."
         : "Wire mode off");
+    } else if (k === "b" || k === "B"){
+      Sch.setMode(Sch.mode === "bend" ? "select" : "bend");
+      UI.toast(Sch.mode === "bend" ? "Bend — click a wire to add a corner and drag it; double-click a corner to remove it" : "Bend off");
     } else if (k === "Escape"){
+      if (Sch.mode === "bend"){ Sch.setMode("select"); }
       if (Sch.mode === "wire"){ Sch.wireDraft = null; Sch.setMode("select"); UI.toast("Wire mode off"); }
       else if (Sch.selWire || Sch.selLabel || Sch.selSeg){ Sch.selWire = null; Sch.selWires = null; Sch.selLabel = null; Sch.selSeg = null; Sch.render(); }
       else if (Sch.boxSel.length){ Sch.boxSel = []; Sch.render(); }
@@ -3645,12 +3714,13 @@ Sch.wire = () => {
   const arrange = (mode, quick = false, reset = false) => {
     if (mpDenied("editSchBom", "arrange schematic") || !State.components.length) return;
     if (mode === "ai"){ Sch.arrangeAI(); return; }
-    if (quick && mode === "pcb"){
-      pushUndo("AutoPosition schematic");
+    if (mode === "pcb" || mode === "board-trace" || mode === "compact"){
+      pushUndo(mode === "compact" ? "compact schematic" : "board layout schematic");
       if (reset) for (const c of State.components) delete c.schManual;
-      for (const c of State.components) if (!c.schManual){ c.schRot = schRotFromBoard(c); c.schFlipH = false; c.schFlipV = false; }
+      if (mode !== "compact")
+        for (const c of State.components) if (!c.schManual){ c.schRot = schRotFromBoard(c); c.schFlipH = false; c.schFlipV = false; }
       const geo = (Sch.invalidate(), Sch.geo());
-      const pos = schArrange("pcb", geo);
+      const pos = schArrange(mode, geo);
       let kept = 0;
       for (const c of State.components){
         if (c.schManual){ kept++; continue; }
@@ -3660,7 +3730,10 @@ Sch.wire = () => {
       }
       $("#sch-routing-guides").checked = false;
       Sch.setMode("select"); markDirty(); Sch.fit();
-      UI.toast("AutoPosition: board layout and orientation" + (kept ? " · " + kept + " hand-placed symbol" + (kept === 1 ? "" : "s") + " kept (Shift-click to reset them)" : "") + " — undoable");
+      HCPcbWiring._cache = null;
+      if (mode === "board-trace" && HCPcbWiring.result) HCPcbWiring.materialize(null, true);
+      UI.toast((mode === "compact" ? "Compact layout" : mode === "board-trace" ? "Board tracing: parts as on the PCB, wires along its traces" : "Board layout: positions and orientation as on the PCB") +
+        (kept ? " · " + kept + " hand-placed symbol" + (kept === 1 ? "" : "s") + " kept (Shift+Compact resets them)" : "") + " — undoable");
       return;
     }
     // re-arranging moves every part, so any hand-drawn wires would be left dangling —
@@ -3688,7 +3761,8 @@ Sch.wire = () => {
     UI.toast("Schematic re-arranged (" + (quick ? (mode==="compact"?"Compact layout":"AutoPosition: board layout") : $("#sch-arrange").selectedOptions[0].textContent.split("—")[0].trim()) + ")" +
       (hadWires ? " — wires cleared" : "") + " — undoable");
   };
-  $("#sch-compact").onclick=()=>arrange("compact",true);
+  $("#sch-compact").onclick=e=>arrange("compact",true,e.shiftKey);
+  $("#sch-bend").onclick=()=>Sch.setMode(Sch.mode==="bend"?"select":"bend");
   $("#sch-select").onclick=()=>Sch.setMode("select");
   const selected=()=>UI.sel?.comp || Sch.boxSel[0];
   $("#sch-rotate").onclick=()=>{const c=selected();if(c) Sch.rotate(c);else UI.toast("Select a symbol first");};
@@ -3699,8 +3773,13 @@ Sch.wire = () => {
     pushUndo("toggle symbol lock");c.schLockMove=!c.schLockMove; markDirty();Sch.render();
     UI.toast(c.ref+(c.schLockMove?" locked":" unlocked for schematic movement"));
   };
-  $("#sch-arrange-go").addEventListener("click", () => arrange($("#sch-arrange").value));
-  $("#sch-auto-position").addEventListener("click", e => arrange("pcb", true, e.shiftKey));
+  // the layout menu remembers its choice and applies as soon as you pick one
+  try { const v = localStorage.getItem("pcbreveng.sch.layout"); if (v && [...$("#sch-arrange").options].some(o => o.value === v)) $("#sch-arrange").value = v; } catch(e){}
+  $("#sch-arrange").addEventListener("change", () => {
+    const v = $("#sch-arrange").value;
+    try { localStorage.setItem("pcbreveng.sch.layout", v); } catch(e){}
+    arrange(v, true);
+  });
   $("#sch-routing-guides").addEventListener("change", Sch.requestRender);
   $("#sch-fit").addEventListener("click", () => Sch.fit());
   $("#sch-wire").addEventListener("click", () => {
@@ -3711,8 +3790,15 @@ Sch.wire = () => {
   $("#sch-pcb-check").addEventListener("click", () => HCPcbWiring.openReview());
   $("#sch-pcb-overlay").addEventListener("change", Sch.requestRender);
   $("#sch-make-editable").addEventListener("click", () => HCPcbWiring.materialize());
+  $("#sch-name-gnd").addEventListener("click", () => {
+    const net = getNet(+$("#sch-name-gnd").dataset.net || $("#sch-name-gnd").dataset.net);
+    if (!net || mpDenied("editNets", "rename net")) return;
+    pushUndo("name ground net"); const old = net.name; net.name = "GND"; net.auto = false;
+    HCPcbWiring._cache = null; HCPcbWiring.refresh(); markDirty(); Sch.invalidate?.(); Sch.render();
+    UI.toast(old + " renamed to GND — undo to revert");
+  });
   const hideState = Sch.hidden();
-  for (const k of ["components","wires","nets","labels","pinrefs"]){
+  for (const k of ["components","wires","nets","labels","pinrefs","autonames"]){
     const box = $("#sch-hide-" + k); if (!box) continue;
     box.checked = !!hideState[k];
     box.addEventListener("change", () => {

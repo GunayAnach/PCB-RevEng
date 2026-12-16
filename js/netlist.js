@@ -788,65 +788,63 @@ function schDeOverlap(pos, geo, iters){
 /* schematic rotation matching the part on the board (board rot is clockwise on screen) */
 function schRotFromBoard(c){ return ((Math.round(-(c.rot||0)/90)*90)%360+360)%360; }
 
+/* Place symbols at their source positions (board or current schematic) at the smallest
+   scale that roughly clears neighbours, then push apart any overlaps along the line
+   between their centres so left/right/above/below relations survive. Hand-placed
+   symbols (schManual) are fixed anchors and never move. pct: lower = tighter. */
+function schPackRelative(comps, src, geo, pct){
+  const pos=new Map(); if(!comps.length) return pos;
+  // the symbol itself plus a wiring channel and room for its ref/value text
+  const ext=c=>{const g=geo.get(c.id),r=schRotOf(c)%180!==0,w=r?g.h:g.w,h=r?g.w:g.h;return {w:w+4*SCH_GRID+(g.isBox?6:2),h:h+3*SCH_GRID+2.5};};
+  const S=new Map(comps.map(c=>[c.id,src(c)]));
+  const fixed=new Set(comps.filter(c=>c.schManual && Number.isFinite(c.schX)).map(c=>c.id));
+  const need=[];
+  for(const a of comps){
+    const A=S.get(a.id), near=[];
+    for(const b of comps){ if(a===b) continue; const B=S.get(b.id), d=Math.hypot(A.x-B.x,A.y-B.y); if(d>1e-6) near.push([d,b]); }
+    near.sort((u,v)=>u[0]-v[0]);
+    for(const [,b] of near.slice(0,2)){
+      const B=S.get(b.id), ea=ext(a), eb=ext(b), dx=Math.abs(A.x-B.x), dy=Math.abs(A.y-B.y);
+      need.push(Math.min(dx>1e-6?(ea.w+eb.w)/2/dx:Infinity, dy>1e-6?(ea.h+eb.h)/2/dy:Infinity));
+    }
+  }
+  need.sort((u,v)=>u-v);
+  let scale=need.length?need[Math.floor(need.length*pct)]:1;
+  if(!Number.isFinite(scale)||scale<=0) scale=1;
+  const xs=comps.map(c=>S.get(c.id).x), ys=comps.map(c=>S.get(c.id).y), x0=Math.min(...xs), y0=Math.min(...ys);
+  let ox=30, oy=30;
+  if(fixed.size){
+    const f=comps.filter(c=>fixed.has(c.id));
+    ox=f.reduce((t,c)=>t+c.schX-(S.get(c.id).x-x0)*scale,0)/f.length;
+    oy=f.reduce((t,c)=>t+c.schY-(S.get(c.id).y-y0)*scale,0)/f.length;
+  }
+  for(const c of comps){ const q=S.get(c.id); pos.set(c.id, fixed.has(c.id)?{x:c.schX,y:c.schY}:{x:ox+(q.x-x0)*scale,y:oy+(q.y-y0)*scale}); }
+  for(let it=0;it<240;it++){
+    let moved=false;
+    for(let i=0;i<comps.length;i++) for(let j=i+1;j<comps.length;j++){
+      const a=comps[i],b=comps[j],pa=pos.get(a.id),pb=pos.get(b.id),ea=ext(a),eb=ext(b);
+      const ox2=(ea.w+eb.w)/2-Math.abs(pb.x-pa.x), oy2=(ea.h+eb.h)/2-Math.abs(pb.y-pa.y);
+      if(ox2<=0||oy2<=0) continue;
+      const fa=fixed.has(a.id), fb=fixed.has(b.id); if(fa&&fb) continue;
+      moved=true;
+      const A=S.get(a.id),B=S.get(b.id);
+      let ux=B.x-A.x, uy=B.y-A.y; if(Math.hypot(ux,uy)<1e-6){ux=pb.x-pa.x;uy=pb.y-pa.y;} if(Math.hypot(ux,uy)<1e-6){ux=0;uy=1;}
+      const n=Math.hypot(ux,uy); ux/=n; uy/=n;
+      // push along the cheaper axis, in the source direction
+      const push=Math.min(ox2/Math.max(Math.abs(ux),.2),oy2/Math.max(Math.abs(uy),.2))+.05;
+      const ka=fa?0:fb?1:.5, kb=fb?0:fa?1:.5;
+      pa.x-=ux*push*ka; pa.y-=uy*push*ka; pb.x+=ux*push*kb; pb.y+=uy*push*kb;
+    }
+    if(!moved) break;
+  }
+  return pos;
+}
+
 function schArrangePCB(geo, seedOnly=false){
   const comps = State.components.filter(c => geo.has(c.id));
   const pos = new Map();
   if (!comps.length) return pos;
-  if (!seedOnly){
-    // Board-like placement: keep each symbol in the same direction from its
-    // neighbours as on the PCB, at the smallest scale that roughly clears them.
-    // Hand-placed symbols (schManual) are fixed anchors and never moved.
-    const gap=2*SCH_GRID;
-    const ext=c=>{const g=geo.get(c.id),r=schRotOf(c)%180!==0;return {w:(r?g.bh:g.bw)+gap,h:(r?g.bw:g.bh)+gap+2.5};};
-    const fixed=new Set(comps.filter(c=>c.schManual && Number.isFinite(c.schX)).map(c=>c.id));
-    const need=[];
-    for(const a of comps){
-      let best=[];
-      for(const b of comps){
-        if(a===b) continue;
-        const d=Math.hypot(a.x-b.x,a.y-b.y); if(d<1e-6) continue;
-        best.push([d,b]);
-      }
-      best.sort((u,v)=>u[0]-v[0]);
-      for(const [d,b] of best.slice(0,2)){
-        const ea=ext(a),eb=ext(b),dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
-        need.push(Math.min(dx>1e-6?(ea.w+eb.w)/2/dx:Infinity, dy>1e-6?(ea.h+eb.h)/2/dy:Infinity));
-      }
-    }
-    need.sort((u,v)=>u-v);
-    const ppm=State.pxPerMm>0?State.pxPerMm:10;
-    let scale=need.length?need[Math.floor(need.length*.5)]:1/ppm;
-    if(!Number.isFinite(scale)) scale=1/ppm;
-    scale=Math.max(.3/ppm,Math.min(scale,40/ppm));
-    const x0=Math.min(...comps.map(c=>c.x)), y0=Math.min(...comps.map(c=>c.y));
-    let ox=30, oy=30;
-    if(fixed.size){
-      const f=comps.filter(c=>fixed.has(c.id));
-      ox=f.reduce((t,c)=>t+c.schX-(c.x-x0)*scale,0)/f.length;
-      oy=f.reduce((t,c)=>t+c.schY-(c.y-y0)*scale,0)/f.length;
-    }
-    for(const c of comps) pos.set(c.id, fixed.has(c.id)?{x:c.schX,y:c.schY}:{x:ox+(c.x-x0)*scale,y:oy+(c.y-y0)*scale});
-    // Resolve remaining overlaps by pushing along the line between centres,
-    // which keeps left/right/above/below relations from the board.
-    for(let it=0;it<160;it++){
-      let moved=false;
-      for(let i=0;i<comps.length;i++) for(let j=i+1;j<comps.length;j++){
-        const a=comps[i],b=comps[j],pa=pos.get(a.id),pb=pos.get(b.id),ea=ext(a),eb=ext(b);
-        const ox2=(ea.w+eb.w)/2-Math.abs(pb.x-pa.x), oy2=(ea.h+eb.h)/2-Math.abs(pb.y-pa.y);
-        if(ox2<=0||oy2<=0) continue;
-        moved=true;
-        let ux=b.x-a.x, uy=b.y-a.y; if(Math.hypot(ux,uy)<1e-6){ux=0;uy=1;}
-        const n=Math.hypot(ux,uy); ux/=n; uy/=n;
-        const push=Math.min(ox2/Math.max(Math.abs(ux),.2),oy2/Math.max(Math.abs(uy),.2))*.5+.05;
-        const fa=fixed.has(a.id), fb=fixed.has(b.id);
-        if(fa&&fb) continue;
-        const ka=fa?0:fb?1:.5, kb=fb?0:fa?1:.5;
-        pa.x-=ux*push*ka*2; pa.y-=uy*push*ka*2; pb.x+=ux*push*kb*2; pb.y+=uy*push*kb*2;
-      }
-      if(!moved) break;
-    }
-    return pos;
-  }
+  if (!seedOnly) return schPackRelative(comps, c=>({x:c.x,y:c.y}), geo, .25);
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   for (const c of comps){ minX=Math.min(minX,c.x); maxX=Math.max(maxX,c.x); minY=Math.min(minY,c.y); maxY=Math.max(maxY,c.y); }
   // board positions in real mm (c.x/c.y are world px). Schematic symbols are far bigger than
@@ -1036,32 +1034,12 @@ function schArrangeAutoPosition(geo){
   return positions;
 }
 
-// Keep PCB top-to-bottom neighborhoods, but fold them into compact rows.
+// Compact: keep the current arrangement's relative positions (board layout, IC-centred, …)
+// and pull the symbols together until they just clear each other.
 function schArrangeCompact(geo){
-  const rows=[], gap=5*SCH_GRID;
-  const parts=State.components.filter(c=>geo.has(c.id)).map(c=>{
-    const g=geo.get(c.id), rot=schRotOf(c)%180;
-    const w=rot?g.bh:g.bw,h=rot?g.bw:g.bh;
-    return {c,w:Math.max(w,Math.min(30,Math.max(c.ref.length,String(c.value||'').length)*.85))+gap,
-      h:h+gap*1.7};
-  }).sort((a,b)=>a.c.y-b.c.y || a.c.x-b.c.x || _refCmp(a.c.ref,b.c.ref));
-  if(!parts.length) return new Map();
-  const width=Math.max(...parts.map(q=>q.w), Math.sqrt(parts.reduce((sum,q)=>sum+q.w*q.h,0)*1.75));
-  let row={parts:[],w:0,h:0};
-  for(const q of parts){
-    if(row.parts.length && row.w+q.w>width){rows.push(row);row={parts:[],w:0,h:0};}
-    row.parts.push(q);row.w+=q.w;row.h=Math.max(row.h,q.h);
-  }
-  rows.push(row);
-  let y=15;const pos=new Map();
-  for(const {parts,w,h} of rows){
-    let x=15+(width-w)/2;
-    for(const q of parts.sort((a,b)=>a.c.x-b.c.x)){
-      pos.set(q.c.id,{x:x+q.w/2,y:y+h/2});x+=q.w;
-    }
-    y+=h;
-  }
-  return pos;
+  const comps=State.components.filter(c=>geo.has(c.id));
+  const have=comps.every(c=>Number.isFinite(c.schX));
+  return schPackRelative(comps, c=>have?{x:c.schX,y:c.schY}:{x:c.x,y:c.y}, geo, .06);
 }
 
 function schArrange(mode, geo){
@@ -1073,6 +1051,7 @@ function schArrange(mode, geo){
     case "compact": pos = schArrangeCompact(geo); break;
     case "auto-position": pos = schArrangeAutoPosition(geo); break;
     case "pcb":     pos = schArrangePCB(geo); break;
+    case "board-trace": pos = schArrangePCB(geo); break;
     case "closest": pos = schArrangeClosest(geo); break;
     case "opt":     pos = schArrangeOpt(geo); break;
     case "name":    pos = schGridLayout([...comps].sort((a,b)=> _refCmp(a.ref,b.ref)), geo, null); break;

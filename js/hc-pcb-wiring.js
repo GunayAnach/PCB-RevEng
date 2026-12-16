@@ -77,6 +77,7 @@ const HCPcbWiring = {
     this.result=this.scan();
     const {linked,splitNets,conflicts}=this.result;
     $("#sch-pcb-check").textContent=`PCB wiring: ${linked} linked pads · ${splitNets} split nets · ${conflicts} conflicts`;
+    this.suggestGround();
     return this.result;
   },
   reportTrace(t){
@@ -88,8 +89,21 @@ const HCPcbWiring = {
       `Last trace: ${refs.slice(0,4).join(' ↔ ')}${refs.length>4?' …':''} · linked in schematic`:
       'Last trace: no pad-to-pad link verified yet';
   },
-  // Linked copper islands that need a schematic wire (not power, not already wired by hand).
+  // The biggest unnamed net is almost always ground; offer to name it so it draws as GND symbols.
+  suggestGround(){
+    const btn=$("#sch-name-gnd"); if(!btn) return;
+    if(State.components.length) this.pinRole(State.components[0],0);
+    const net=getNet(this._roles?.gnd);
+    const show=net && !schIsPowerNet(net) && !State.nets.some(n=>schIsGroundNet(n));
+    btn.style.display=show?'':'none';
+    if(show){ btn.textContent=`Name ${net.name} as GND`; btn.title=`${net.name} connects the most pins (${State.components.reduce((t,c)=>t+c.pins.filter(p=>p.netId===net.id).length,0)}), so it is probably ground. Naming it GND draws ground symbols instead of long wires. Undoable.`; btn.dataset.net=net.id; }
+  },
+  layoutMode(){ try { return localStorage.getItem('pcbreveng.sch.layout') || 'pcb'; } catch(e){ return 'pcb'; } },
+  // Nets that still need schematic wiring: every named/auto net with 2+ placed pins (power
+  // nets use symbols). Grouped by NET, not copper island, so a copper conflict elsewhere never
+  // hides a part's wiring; unverified or split copper is drawn dashed.
   islands(comps,geo){
+    const res=this.result||(this.result=this.scan());
     const wired=new Set();
     for(const info of schConnectivity(comps,geo,true).values())
       for(const grp of info.groups) if(grp.length>1) for(const q of grp) wired.add(q.key);
@@ -97,17 +111,20 @@ const HCPcbWiring = {
     for(const c of comps){
       const g=geo.get(c.id); if(!g || !Number.isFinite(c.schX)) continue;
       c.pins.forEach((pin,i)=>{
-        const a=this.result.byPad.get(c.id+':'+i);
-        if(a?.state!=='linked' || !g.pins[i]) return;
+        if(!pin.netId || pin.nc || !g.pins[i]) return;
         const net=getNet(pin.netId); if(!net || schIsPowerNet(net)) return;
         const q=schPinPos(c,i,geo); if(!q) return;
-        if(!groups.has(a.group)) groups.set(a.group,{island:a.island,pins:[],net,wired:0});
-        const G=groups.get(a.group); G.pins.push({c,i,q}); if(wired.has(c.id+':'+i)) G.wired++;
+        if(!groups.has(net.id)) groups.set(net.id,{net,pins:[],wired:0,copper:new Set(),verified:true});
+        const G=groups.get(net.id), a=res.byPad.get(c.id+':'+i);
+        G.pins.push({c,i,q}); if(wired.has(c.id+':'+i)) G.wired++;
+        if(a){ G.copper.add(a.group); if(a.state!=='linked') G.verified=false; } else G.verified=false;
       });
     }
-    return [...groups.values()].filter(G=>G.pins.length>1 && G.wired<G.pins.length);
+    const out=[...groups.values()].filter(G=>G.pins.length>1 && G.wired<G.pins.length);
+    for(const G of out) G.island=G.copper.size>1 ? G.copper.size : 0;
+    return out;
   },
-  // Minimum spanning tree between pins; edges as [pinA,pinB].
+  // Minimum spanning tree between pins; edges as [pinA,pinB] in Prim order (A already in tree).
   tree(pins){
     const n=pins.length, inT=Array(n).fill(false), d=Array(n).fill(Infinity), from=Array(n).fill(0), out=[];
     inT[0]=true;
@@ -119,53 +136,209 @@ const HCPcbWiring = {
     }
     return out;
   },
-  // Choose the elbow that crosses fewer symbol bodies and already-drawn wire runs.
-  elbow(a,b,boxes,used){
-    if(Math.abs(a.x-b.x)<.01 || Math.abs(a.y-b.y)<.01) return [];
-    const hit=(p,q)=>boxes.reduce((n,[l,t,r,bt])=>n+Number(Math.max(p.x,q.x)>l+.01&&Math.min(p.x,q.x)<r-.01&&Math.max(p.y,q.y)>t+.01&&Math.min(p.y,q.y)<bt-.01),0)
-      +used.reduce((n,[p2,q2])=>n+Number(schSegOverlapLen(p,q,p2,q2)>.1)*2,0);
-    const h={x:b.x,y:a.y}, v={x:a.x,y:b.y};
-    return hit(a,h)+hit(h,b)<=hit(a,v)+hit(v,b)?[h]:[v];
-  },
   boxes(comps,geo){
     return comps.filter(c=>geo.has(c.id)&&Number.isFinite(c.schX)).map(c=>{
-      const g=geo.get(c.id), r=schRotOf(c)%180!==0, w=(r?g.bh:g.bw)/2-.3, h=(r?g.bw:g.bh)/2-.3;
+      const g=geo.get(c.id), r=schRotOf(c)%180!==0, w=(r?g.h:g.w)/2-.4, h=(r?g.w:g.h)/2-.4;   // drawn body, pin tips stay outside
       return [c.schX-w,c.schY-h,c.schX+w,c.schY+h];
     });
   },
-  drawWires(ctx,comps,geo){
-    if(!this.result || !$("#sch-pcb-overlay").checked) return;
-    const focus=Sch.hotPin ? {comp:Sch.hotPin.comp,pinIdx:Sch.hotPin.pin} : UI.sel;
-    const selected=focus?.comp && focus.pinIdx!=null ? this.result.byPad.get(focus.comp.id+':'+focus.pinIdx)?.group : null;
-    const boxes=this.boxes(comps,geo), used=[], S=p=>({x:schX2S(p.x),y:schY2S(p.y)});
-    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
-    for(const G of this.islands(comps,geo)){
-      const hot=selected!=null && G.pins.some(p=>this.result.byPad.get(p.c.id+':'+p.i).group===selected);
-      ctx.strokeStyle=G.net.color||'#5cdda2';
-      ctx.lineWidth=hot?2.8:1.7; ctx.globalAlpha=hot||selected==null?1:.45;
-      ctx.setLineDash(G.island?[6,4]:[]);
-      let longest=null;
-      ctx.beginPath();
-      for(const [A,B] of this.tree(G.pins)){
-        const pts=[A.q,...this.elbow(A.q,B.q,boxes,used),B.q];
-        for(let k=1;k<pts.length;k++){
-          used.push([pts[k-1],pts[k]]);
-          const len=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);
-          if(!longest||len>longest.len) longest={len,x:(pts[k].x+pts[k-1].x)/2,y:(pts[k].y+pts[k-1].y)/2};
+  // Board → schematic mapping: best-fit scale + offset of the parts, plus a smooth
+  // per-part correction so board traces land between the symbols they connect.
+  warp(comps){
+    const P=comps.filter(c=>Number.isFinite(c.schX));
+    if(P.length<2) return null;
+    const mx=P.reduce((t,c)=>t+c.x,0)/P.length, my=P.reduce((t,c)=>t+c.y,0)/P.length;
+    const sx=P.reduce((t,c)=>t+c.schX,0)/P.length, sy=P.reduce((t,c)=>t+c.schY,0)/P.length;
+    let num=0,den=0; for(const c of P){ num+=(c.x-mx)*(c.schX-sx)+(c.y-my)*(c.schY-sy); den+=(c.x-mx)**2+(c.y-my)**2; }
+    const k=den>0?num/den:1/(State.pxPerMm||10);
+    const res=P.map(c=>({x:c.x,y:c.y,dx:c.schX-(sx+(c.x-mx)*k),dy:c.schY-(sy+(c.y-my)*k)}));
+    return q=>{
+      let W=0,X=0,Y=0;
+      for(const r of res){ const w=1/(((q.x-r.x)**2+(q.y-r.y)**2)*k*k+4); W+=w; X+=w*r.dx; Y+=w*r.dy; }
+      return {x:sx+(q.x-mx)*k+X/W, y:sy+(q.y-my)*k+Y/W};
+    };
+  },
+  // Grid router (KiCad-like orthogonal wires): avoids symbol bodies, other nets' runs and
+  // needless bends; joins each pin to the net's existing tree (T junctions). Cached.
+  routeAll(comps,geo){
+    const mode=this.layoutMode();
+    const key=JSON.stringify([mode,comps.map(c=>[c.schX,c.schY,c.schRot,c.schFlipH,c.schFlipV,c.pins.map(p=>p.netId)]),
+      State.schWires.map(w=>w.points.length+':'+w.netId),State.traces.length]);
+    if(this._cache?.key===key) return this._cache.routes;
+    const G=SCH_GRID, boxes=this.boxes(comps,geo), nets=this.islands(comps,geo);
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(const [l,t,r,b] of boxes){x0=Math.min(x0,l);y0=Math.min(y0,t);x1=Math.max(x1,r);y1=Math.max(y1,b);}
+    const routes=[];
+    if(!Number.isFinite(x0)){ this._cache={key,routes}; return routes; }
+    const M=14*G; x0=Math.floor((x0-M)/G)*G; y0=Math.floor((y0-M)/G)*G;
+    const W=Math.ceil((x1+M-x0)/G)+1, H=Math.ceil((y1+M-y0)/G)+1, N=W*H;
+    const cell=q=>{const ix=Math.round((q.x-x0)/G), iy=Math.round((q.y-y0)/G); return ix<0||iy<0||ix>=W||iy>=H?-1:ix+iy*W;};
+    const pt=n=>({x:x0+(n%W)*G, y:y0+Math.floor(n/W)*G});
+    const blocked=new Uint8Array(N), usedH=new Uint8Array(N), usedV=new Uint8Array(N);
+    for(const [l,t,r,b] of boxes){
+      for(let iy=Math.ceil((t-.2-y0)/G); iy<=Math.floor((b+.2-y0)/G); iy++)
+        for(let ix=Math.ceil((l-.2-x0)/G); ix<=Math.floor((r+.2-x0)/G); ix++) if(ix>=0&&iy>=0&&ix<W&&iy<H) blocked[ix+iy*W]=1;
+    }
+    const warp=mode==='board-trace'?this.warp(comps):null;
+    const DX=[1,-1,0,0], DY=[0,0,1,-1];
+    const astar=(start,goal,partner,pref)=>{
+      const S=N*5, g=new Float32Array(S).fill(Infinity), from=new Int32Array(S).fill(-1);
+      const heap=[], push=(f,s)=>{heap.push([f,s]);let i=heap.length-1;while(i){const j=(i-1)>>1;if(heap[j][0]<=heap[i][0])break;[heap[i],heap[j]]=[heap[j],heap[i]];i=j;}};
+      const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m===i)break;[heap[i],heap[m]]=[heap[m],heap[i]];i=m;}}return top;};
+      const px=partner%W, py=Math.floor(partner/W), h=n=>(Math.abs(n%W-px)+Math.abs(Math.floor(n/W)-py))*.35;
+      const s0=start*5+4; g[s0]=0; push(h(start),s0);
+      let n=0;
+      while(heap.length && n++<120000){
+        const [,s]=pop(), c=Math.floor(s/5), d=s%5;
+        if(goal.has(c) && c!==start){ const path=[]; let k=s; while(k>=0){ path.push(Math.floor(k/5)); k=from[k]; } return path.reverse(); }
+        const cx=c%W, cy=Math.floor(c/W);
+        for(let e=0;e<4;e++){
+          if(d<4 && (e^1)===d) continue;
+          const nx=cx+DX[e], ny=cy+DY[e]; if(nx<0||ny<0||nx>=W||ny>=H) continue;
+          const m=nx+ny*W; if(blocked[m] && !goal.has(m)) continue;
+          const hz=e<2;
+          const cost=(pref&&pref.has(m)?.35:1)+(d<4&&d!==e?2.5:0)+(hz?usedH[m]:usedV[m])*14+(hz?usedV[m]:usedH[m])*1.2;
+          const ns=m*5+e, ng=g[s]+cost;
+          if(ng<g[ns]){ g[ns]=ng; from[ns]=s; push(ng+h(m),ns); }
         }
-        const sp=pts.map(S); ctx.moveTo(sp[0].x,sp[0].y); for(const q of sp.slice(1)) ctx.lineTo(q.x,q.y);
       }
+      return null;
+    };
+    nets.sort((A,B)=>{const span=P=>{const xs=P.pins.map(q=>q.q.x),ys=P.pins.map(q=>q.q.y);return Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys);};return span(A)-span(B);});
+    for(const Gn of nets){
+      let pref=null;
+      if(warp){
+        pref=new Set();
+        for(const t of State.traces) if(t.netId===Gn.net.id) for(let k=1;k<t.points.length;k++){
+          const a=warp(t.points[k-1]), b=warp(t.points[k]), n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(G/2)));
+          for(let j=0;j<=n;j++){ const c=cell({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n}); if(c>=0) pref.add(c); }
+        }
+      }
+      const pinAt=new Map(); for(const P of Gn.pins){ const c=cell(P.q); if(c>=0){ pinAt.set(c,P); blocked[c]=0; } }
+      const tree=new Set(), paths=[], junctions=[];
+      const first=Gn.pins[0]; tree.add(cell(first.q));
+      for(const [A,B] of this.tree(Gn.pins)){
+        const sc=cell(B.q), ac=cell(A.q); let path=sc>=0&&ac>=0?astar(sc,tree,ac,pref):null;
+        if(!path || path.length<2){                                  // no grid path: plain elbow
+          paths.push({pts:[B.q,{x:A.q.x,y:B.q.y},A.q],a:B,b:A}); tree.add(sc); continue;
+        }
+        const pts=[B.q]; let prev=null;
+        for(let k=0;k<path.length;k++){
+          const q=pt(path[k]);
+          if(k>0){ const hz=Math.abs(q.y-pt(path[k-1]).y)<1e-6; (hz?usedH:usedV)[path[k]]++; (hz?usedH:usedV)[path[k-1]]++; }
+          const dir=k>0?(Math.abs(q.y-pt(path[k-1]).y)<1e-6?'h':'v'):null;
+          if(k>0 && k<path.length-1 && dir===prev) pts[pts.length-1]=q; else if(k>0) pts.push(q);
+          prev=dir; tree.add(path[k]);
+        }
+        const endCell=path[path.length-1], endPin=pinAt.get(endCell);
+        if(endPin) pts[pts.length-1]=endPin.q; else junctions.push(pt(endCell));
+        paths.push({pts:this.clean(pts),a:B,b:endPin||null});
+      }
+      routes.push({G:Gn,paths,junctions});
+    }
+    this._cache={key,routes,warp};
+    return routes;
+  },
+  clean(pts){
+    const out=[];
+    for(const q of pts){
+      if(out.length && Math.hypot(q.x-out[out.length-1].x,q.y-out[out.length-1].y)<1e-6) continue;
+      if(out.length>=2){ const a=out[out.length-2], b=out[out.length-1];
+        if((Math.abs(a.x-b.x)<1e-6&&Math.abs(b.x-q.x)<1e-6)||(Math.abs(a.y-b.y)<1e-6&&Math.abs(b.y-q.y)<1e-6)){ out[out.length-1]=q; continue; } }
+      out.push(q);
+    }
+    return out;
+  },
+  drawWires(ctx,comps,geo){
+    this.labelRects=[];
+    if(!this.result) return;
+    const S=p=>({x:schX2S(p.x),y:schY2S(p.y)});
+    const routes=$("#sch-pcb-overlay").checked ? this.routeAll(comps,geo) : [];
+    const focus=Sch.hotPin ? {comp:Sch.hotPin.comp,pinIdx:Sch.hotPin.pin} : UI.sel;
+    const hotNet=focus?.comp && focus.pinIdx!=null ? focus.comp.pins[focus.pinIdx]?.netId : null;
+    ctx.save(); ctx.lineJoin='round'; ctx.lineCap='round';
+    // board outline (board-tracing layout): faint, like the pencil outline on paper
+    const warp=this._cache?.warp;
+    if(warp && typeof HCBoard!=='undefined'){
+      const ol=HCBoard.outlinePoly?.();
+      if(ol && ol.length>2){ ctx.strokeStyle='rgba(200,200,200,.25)'; ctx.setLineDash([4,4]); ctx.lineWidth=1; ctx.beginPath();
+        ol.forEach((q,i)=>{const s=S(warp(q)); i?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y);}); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    for(const R of routes){
+      const hot=hotNet!=null && R.G.net.id===hotNet;
+      ctx.strokeStyle=R.G.net.color||'#5cdda2';
+      ctx.lineWidth=hot?2.8:1.7; ctx.globalAlpha=hot||hotNet==null?1:.45;
+      ctx.setLineDash(R.G.verified&&!R.G.island?[]:[6,4]);
+      ctx.beginPath();
+      for(const P of R.paths){ const sp=P.pts.map(S); ctx.moveTo(sp[0].x,sp[0].y); for(const q of sp.slice(1)) ctx.lineTo(q.x,q.y); }
       ctx.stroke(); ctx.setLineDash([]);
-      for(const P of G.pins){const q=S(P.q);ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.arc(q.x,q.y,2,0,Math.PI*2);ctx.fill();}
-      if(longest && !Sch.hidden().nets && Sch.zoom>=2.4){
-        const text=G.net.name+(G.island?` [${G.island}]`:''), c=S(longest);
-        ctx.font=Math.max(9,1.15*Sch.zoom)+'px sans-serif';ctx.textAlign='center';
-        const w=ctx.measureText(text).width;
-        ctx.globalAlpha=1;ctx.fillStyle='rgba(13,17,23,.85)';ctx.fillRect(c.x-w/2-2,c.y-Math.max(9,1.15*Sch.zoom)-2,w+4,Math.max(9,1.15*Sch.zoom)+3);
-        ctx.fillStyle=ctx.strokeStyle;ctx.fillText(text,c.x,c.y-2);
+      ctx.fillStyle=ctx.strokeStyle;
+      for(const q of [...R.G.pins.map(P=>P.q),...R.junctions]){const s=S(q);ctx.beginPath();ctx.arc(s.x,s.y,R.junctions.includes(q)?2.6:2,0,Math.PI*2);ctx.fill();}
+    }
+    ctx.globalAlpha=1; ctx.restore();
+    if(!Sch.hidden().nets) this.drawNetNames(ctx,comps,geo,routes);
+  },
+  // One net name per net, on its own wire, never over a symbol; drag it along the wire.
+  drawNetNames(ctx,comps,geo,routes){
+    if(Sch.zoom<1.6) return;
+    const segs=new Map(), add=(net,a,b)=>{ if(!segs.has(net.id)) segs.set(net.id,{net,list:[]}); segs.get(net.id).list.push([a,b]); };
+    for(const R of routes) for(const P of R.paths) for(let k=1;k<P.pts.length;k++) add(R.G.net,P.pts[k-1],P.pts[k]);
+    for(const w of State.schWires){ const net=getNet(schWireNet(w)); if(!net || schIsPowerNet(net)) continue;
+      for(let k=1;k<w.points.length;k++) add(net,w.points[k-1],w.points[k]); }
+    const boxes=this.boxes(comps,geo), taken=[], fs=1.15, z=Sch.zoom;
+    ctx.save(); ctx.font=Math.max(9,fs*z)+'px sans-serif'; ctx.textBaseline='bottom'; ctx.textAlign='left';
+    const free=(r)=>!boxes.some(([l,t,R,b])=>r[0]<R&&r[2]>l&&r[1]<b&&r[3]>t)&&!taken.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]);
+    for(const {net,list} of segs.values()){
+      if(/^N\$\d+$/.test(net.name) && $("#sch-hide-autonames")?.checked) continue;
+      const tw=ctx.measureText(net.name).width/z+.4, th=fs+.3;
+      const rectAt=(q,hz)=>hz?[q.x-tw/2,q.y-th-.15,q.x+tw/2,q.y-.15]:[q.x+.3,q.y-th/2,q.x+.3+tw,q.y+th/2];
+      let best=null;
+      if(net.schLabel){
+        for(const [a,b] of list){ const dx=b.x-a.x, dy=b.y-a.y, L2=dx*dx+dy*dy||1;
+          const t=Math.max(0,Math.min(1,((net.schLabel.x-a.x)*dx+(net.schLabel.y-a.y)*dy)/L2)), q={x:a.x+t*dx,y:a.y+t*dy};
+          const d=Math.hypot(q.x-net.schLabel.x,q.y-net.schLabel.y); if(!best||d<best.d) best={d,q,hz:Math.abs(dy)<Math.abs(dx)}; }
+      } else {
+        let score=-Infinity;
+        for(const [a,b] of list){ const hz=Math.abs(b.y-a.y)<Math.abs(b.x-a.x), L=Math.hypot(b.x-a.x,b.y-a.y);
+          for(const t of [.5,.3,.7,.15,.85]){ const q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}, r=rectAt(q,hz);
+            const sc=(free(r)?1000:0)+(hz&&L>=tw?200:0)+L-Math.abs(t-.5)*2; if(sc>score){score=sc;best={q,hz};} } }
       }
+      if(!best) continue;
+      const r=rectAt(best.q,best.hz); taken.push(r);
+      const X=schX2S(r[0]), Y=schY2S(r[1]), Wd=(r[2]-r[0])*z, Hd=(r[3]-r[1])*z;
+      ctx.fillStyle='rgba(13,17,23,.85)'; ctx.fillRect(X,Y,Wd,Hd);
+      ctx.fillStyle=net.color||'#9fd8ff'; ctx.fillText(net.name,X+.2*z,Y+Hd);
+      this.labelRects.push({net,x:X,y:Y,w:Wd,h:Hd});
     }
     ctx.restore();
+  },
+  hitLabel(sx,sy){ return (this.labelRects||[]).find(r=>sx>=r.x&&sx<=r.x+r.w&&sy>=r.y&&sy<=r.y+r.h)||null; },
+  // Net of a PCB-derived (overlay) wire under the cursor (schematic mm), or null.
+  hitDerived(mx,my){
+    const tol=5/Sch.zoom;
+    for(const R of (this._cache?.routes||[])) for(const P of R.paths) for(let k=1;k<P.pts.length;k++){
+      const a=P.pts[k-1], b=P.pts[k], dx=b.x-a.x, dy=b.y-a.y, L2=dx*dx+dy*dy||1;
+      const t=Math.max(0,Math.min(1,((mx-a.x)*dx+(my-a.y)*dy)/L2));
+      if(Math.hypot(a.x+t*dx-mx,a.y+t*dy-my)<=tol) return R.G.net.id;
+    }
+    return null;
+  },
+  // Inferred IC pin role when the pin has no name: GND?/VCC? from the board's nets, NC, else IO.
+  pinRole(c,i){
+    const pin=c.pins[i]; if(!pin) return '';
+    if(pin.nc || !pin.netId) return 'NC';
+    const key=State.components.length+'|'+State.nets.length+'|'+State.components.reduce((t,x)=>t+x.pins.filter(p=>p.netId).length,0);
+    if(this._roles?.key!==key){
+      const count=new Map(); for(const x of State.components) for(const p of x.pins) if(p.netId) count.set(p.netId,(count.get(p.netId)||0)+1);
+      let gnd=null; for(const [n,k] of count) if(k>=5 && (gnd==null||k>count.get(gnd))) gnd=n;
+      const named=[...State.nets].find(n=>schIsGroundNet?.(n)); if(named) gnd=named.id;
+      const caps=new Map();
+      for(const x of State.components) if(/^C\d/i.test(x.ref) && x.pins.length===2){
+        const [p,q]=x.pins; const o=p.netId===gnd?q.netId:q.netId===gnd?p.netId:null; if(o) caps.set(o,(caps.get(o)||0)+1); }
+      let vcc=null; for(const [n,k] of caps) if(k>=2 && (vcc==null||k>caps.get(vcc))) vcc=n;
+      this._roles={key,gnd,vcc};
+    }
+    return pin.netId===this._roles.gnd?'GND?':pin.netId===this._roles.vcc?'VCC?':'IO';
   },
   // Beside each passive/connector pin, name the IC pin it reaches through the net (e.g. U1:18 VDD).
   drawPinRefs(ctx,comps,geo){
@@ -180,7 +353,7 @@ const HCPcbWiring = {
       const g=geo.get(c.id); if(!g || g.isBox) continue;
       c.pins.forEach((pn,i)=>{
         const refs=ic.get(pn.netId); const pg=g.pins[i]; if(!refs||!pg) return;
-        const net=getNet(pn.netId); if(schIsPowerNet(net)) return;
+        const net=getNet(pn.netId); if(schIsPowerNet(net) || pn.netId===this._roles?.gnd) return;
         const q=schPinPos(c,i,geo); if(!q) return;
         const ang=schPinEffAngle(c,pg); const out=(ang+180)%360, r=out*Math.PI/180;
         const x=schX2S(q.x)+Math.cos(r)*.8*Sch.zoom, y=schY2S(q.y)-Math.sin(r)*.8*Sch.zoom;
@@ -191,25 +364,22 @@ const HCPcbWiring = {
     }
     ctx.restore();
   },
-  // Turn the PCB-derived wires into normal, draggable schematic wires.
-  materialize(){
-    if(mpDenied("editSchBom","create schematic wires")) return;
+  // Turn routed PCB-derived wires into normal, editable schematic wires (all nets, or one).
+  materialize(netId=null,quiet=false){
+    if(mpDenied("editSchBom","create schematic wires")) return 0;
     this.refresh();
-    const comps=State.components, geo=Sch.geo(), boxes=this.boxes(comps,geo), used=[];
+    const routes=this.routeAll(State.components,Sch.geo()).filter(R=>netId==null||R.G.net.id===netId);
     const add=[];
-    for(const G of this.islands(comps,geo)){
-      if(G.island) continue;                         // split nets stay overlays until the copper is fixed
-      for(const [A,B] of this.tree(G.pins)){
-        const pts=[A.q,...this.elbow(A.q,B.q,boxes,used),B.q].map(q=>({x:schSnap(q.x),y:schSnap(q.y)}));
-        for(let k=1;k<pts.length;k++) used.push([pts[k-1],pts[k]]);
-        add.push({id:nextId(),netId:A.c.pins[A.i].netId,points:schCleanPoints(pts),a:{comp:A.c.id,pin:A.i},b:{comp:B.c.id,pin:B.i}});
-      }
+    for(const R of routes) for(const P of R.paths){
+      const pts=P.pts.map(q=>({x:q.x,y:q.y}));
+      add.push({id:nextId(),netId:R.G.net.id,points:pts,a:{comp:P.a.c.id,pin:P.a.i},b:P.b?{comp:P.b.c.id,pin:P.b.i}:null});
     }
-    if(!add.length) return UI.toast("No PCB-derived wires to convert");
+    if(!add.length){ if(!quiet) UI.toast("No PCB-derived wires to convert"); return 0; }
     pushUndo("PCB wires → schematic wires");
     State.schWires.push(...add); schFreezeWired(State.components,add);
-    markDirty(); Sch.render();
-    UI.toast(`${add.length} schematic wires created from PCB copper — drag segments to tidy them (undoable)`);
+    this._cache=null; markDirty(); Sch.render();
+    if(!quiet) UI.toast(`${add.length} schematic wires created from PCB copper — drag segments/corners to tidy them (undoable)`);
+    return add.length;
   },
   openReview(){
     const r=this.refresh(); Sch.render();

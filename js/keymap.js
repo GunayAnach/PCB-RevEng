@@ -66,7 +66,7 @@ const KeyActions = [
   { id:"view.tabbom",       label:"Tab: BOM editor",            def:"",       btn:"#tab-bom",        run:clickBtn("#tab-bom") },
   { id:"view.tabnets",      label:"Tab: Nets",                  def:"",       btn:"#tab-nets",       run:clickBtn("#tab-nets") },
   { id:"view.tabprojects",  label:"Tab: Projects",              def:"",       btn:"#tab-projects",   run:clickBtn("#tab-projects") },
-  { id:"sch.arrange",    label:"Schematic: apply auto-arrangement", def:"",   btn:"#sch-arrange-go", run:clickBtn("#sch-arrange-go") },
+  { id:"sch.arrange",    label:"Schematic: compact layout", def:"",   btn:"#sch-compact", run:clickBtn("#sch-compact") },
   { id:"sch.fit",        label:"Schematic: zoom to fit",        def:"",       btn:"#sch-fit",        run:clickBtn("#sch-fit") },
   { id:"sch.wiretool",   label:"Schematic: wire tool (extra key — W is fixed)", def:"", btn:"#sch-wire", run:clickBtn("#sch-wire") },
   { id:"sch.export",     label:"Schematic: export dialog",      def:"",       btn:"#sch-export",     run:clickBtn("#sch-export") },
