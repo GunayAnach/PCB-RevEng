@@ -21,6 +21,14 @@ const HCPcbWiring = {
           r:Math.hypot(f.w,f.h)*State.pxPerMm*(c.scale||1)/2}));
       });
     }
+    // painted copper planes (copper pen): one node per plane, joined to whatever copper it covers
+    const planes=(typeof HCPlane!=='undefined'?HCPlane.planes():[]).map(pl=>add({pl,net:pl.netId}));
+    for(const a of planes){
+      for(const b of tracks) if(HCPlane.touchTrace(a.pl,b.t)) join(a,b);
+      for(const b of vias) if(HCPlane.touchVia(a.pl,b.v)) join(a,b);
+      for(const b of pads) if(HCPlane.touchPad(a.pl,b.c,b.f)) join(a,b);
+      for(const b of planes) if(a!==b && HCPlane.touchPlane(a.pl,b.pl)) join(a,b);
+    }
     // pads sharing a number on one part (e.g. a tactile switch's 1/1 and 2/2 legs) are joined inside the part
     const byNum=new Map(); for(const a of pads){ const k=a.c.id+'#'+a.pin.num; if(byNum.has(k)) join(a,byNum.get(k)); else byNum.set(k,a); }
     for (let i=0;i<tracks.length;i++) for(let j=i+1;j<tracks.length;j++){

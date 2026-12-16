@@ -35,10 +35,12 @@ const HC3D = {
     const traces = hide.traces ? [] : State.traces
       .filter(t => t.points.length > 1 && copper.has(t.side) && !t.pen && !t.mod)
       .map(t => [t.side, mm(t.width || State.traceW), t.points.map(P), netName(t.netId)]);
-    // copper-pen strokes: the builder unions each (side, net) into one KiCad copper zone (plane)
-    const planes = hide.traces ? [] : State.traces
-      .filter(t => t.pen && t.points.length && copper.has(t.side))
-      .map(t => [t.side, netName(t.netId), mm(t.width), t.points.map(P)]);
+    // painted copper planes: the builder unions each plane's shapes (minus erasures) into
+    // a filled KiCad copper zone of its net
+    const planes = hide.traces || typeof HCPlane === "undefined" ? [] : HCPlane.planes()
+      .filter(pl => copper.has(pl.side) && pl.shapes.length)
+      .map(pl => [pl.side, netName(pl.netId), pl.shapes.map(sh => sh[0] === "s" || sh[0] === "e" ? [sh[0], mm(sh[1]), sh[2].map(P)] : [sh[0], sh[1].map(P)])]);
+    if (typeof HCSilk !== "undefined") HCSilk.ensure();      // every part gets a placed silkscreen reference
     const vias = hide.vias ? [] : State.vias.map(v => {
       const { lo, hi, sides } = viaSpanIdx(v), d = 2 * (v.r || State.viaR);
       return [mm(v.x), mm(v.y), mm(d), mm(Math.min(d * 0.9, 2 * (v.hole || State.viaHole))), sides[lo], sides[hi], netName(v.netId)];

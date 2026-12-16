@@ -395,6 +395,8 @@ function splitNetByConnectivity(netId){
     if (v.netId === netId || v.netId == null) items.push({ kind:"via", via:v, x:v.x, y:v.y, r:(v.r||State.viaR), thru:true, side:null, bridge: v.netId == null });
   for (const t of State.traces)
     if (t.netId === netId) items.push({ kind:"trace", trace:t, side:t.side });
+  if (typeof HCPlane !== "undefined")
+    for (const pl of HCPlane.planes()) if (pl.netId === netId) items.push({ kind:"plane", plane:pl, side:pl.side });
 
   if (items.length < 2) return 1;
 
@@ -403,6 +405,13 @@ function splitNetByConnectivity(netId){
   const reaches = (p, side) => p.thru || p.side === side;
 
   const touches = (A, B) => {
+    if (A.kind === "plane" || B.kind === "plane"){
+      const P = A.kind === "plane" ? A : B, X = P === A ? B : A;
+      if (X.kind === "plane") return HCPlane.touchPlane(P.plane, X.plane);
+      if (X.kind === "trace") return HCPlane.touchTrace(P.plane, X.trace);
+      if (X.kind === "via") return HCPlane.touchVia(P.plane, X.via);
+      return HCPlane.touchPad(P.plane, X.comp, X.fpin);
+    }
     const tA = A.kind === "trace", tB = B.kind === "trace";
     if (tA && tB)
       return A.trace.side === B.trace.side && tracesTouch(A.trace, B.trace);
@@ -457,6 +466,7 @@ function splitNetByConnectivity(netId){
     for (const it of islands[gi]){
       if (it.kind === "pin"){ it.comp.pins[it.pi].netId = nn.id; releasePinWireNets(it.comp.id, it.pi); }
       else if (it.kind === "via"){ if (!it.bridge) it.via.netId = nn.id; }
+      else if (it.kind === "plane") it.plane.netId = nn.id;
       else it.trace.netId = nn.id;
     }
   }

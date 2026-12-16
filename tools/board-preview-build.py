@@ -72,34 +72,55 @@ def capsule(a, z, r, steps=12):
     return pts
 
 
-def poly_union(polys):
-    out = k.SHAPE_POLY_SET()
-    for pts in polys:
-        one = k.SHAPE_POLY_SET()
-        one.NewOutline()
-        for x, y in pts:
-            one.Append(mm(x), mm(y))
+def _poly(pts):
+    one = k.SHAPE_POLY_SET()
+    one.NewOutline()
+    for x, y in pts:
+        one.Append(mm(x), mm(y))
+    return one
+
+
+def _bool(area, other, add):
+    fn = area.BooleanAdd if add else area.BooleanSubtract
+    try:
+        fn(other)
+    except TypeError:                           # older KiCad: explicit fast mode
+        fn(other, k.SHAPE_POLY_SET.PM_FAST)
+
+
+def plane_area(shapes):
+    """Painted plane → copper outline: strokes (round-ended) and polygons are added,
+    erase strokes / polygons removed, in the order they were drawn."""
+    area = k.SHAPE_POLY_SET()
+    for sh in shapes:
+        kind = sh[0]
+        if kind in ('s', 'e'):
+            r = max(0.05, float(sh[1]) / 2)
+            pts = sh[2]
+            segs = list(zip(pts, pts[1:])) or [(pts[0], (pts[0][0] + 1e-3, pts[0][1]))]
+            piece = k.SHAPE_POLY_SET()
+            for a, z in segs:
+                _bool(piece, _poly(capsule(a, z, r)), True)
+        elif kind in ('p', 'x') and len(sh[1]) >= 3:
+            piece = _poly(sh[1])
+        else:
+            continue
+        _bool(area, piece, kind in ('s', 'p'))
+    if hasattr(area, 'Simplify'):
         try:
-            out.BooleanAdd(one)
-        except TypeError:                       # older KiCad: explicit fast mode
-            out.BooleanAdd(one, k.SHAPE_POLY_SET.PM_FAST)
-    out.Simplify() if hasattr(out, 'Simplify') else None
-    return out
+            area.Simplify()
+        except TypeError:
+            area.Simplify(k.SHAPE_POLY_SET.PM_FAST)
+    return area
 
 
 def add_planes(b, layers, planes):
-    """Copper-pen strokes → one copper zone per (side, net): a hand-painted ground /
-    power / antenna plane exactly where it was painted, already filled."""
-    groups = defaultdict(list)
-    for side, net, width, points in planes:
-        if side not in layers or not points:
+    """Painted copper planes → one filled copper zone per outline, on the plane's net:
+    a hand-painted ground / power / antenna plane exactly where it was painted."""
+    for side, net, shapes in planes:
+        if side not in layers or not shapes:
             continue
-        r = max(0.05, float(width) / 2)
-        segs = list(zip(points, points[1:])) or [(points[0], (points[0][0] + 1e-3, points[0][1]))]
-        for a, z in segs:
-            groups[(side, net)].append(capsule(a, z, r))
-    for (side, net), polys in groups.items():
-        area = poly_union(polys)
+        area = plane_area(shapes)
         for i in range(area.OutlineCount()):
             z = k.ZONE(b)
             z.SetLayer(layers[side])
@@ -110,14 +131,14 @@ def add_planes(b, layers, planes):
             zo.AddOutline(area.COutline(i))
             for h in range(area.HoleCount(i)):
                 zo.AddHole(area.CHole(i, h))
-            one = k.SHAPE_POLY_SET(zo)
             z.SetZoneName(f'pen {net or "no-net"} {side}')
             z.SetMinThickness(mm(0.1))
             z.SetLocalClearance(mm(0.2))
             z.SetPadConnection(k.ZONE_CONNECTION_FULL)
             z.SetAssignedPriority(1)
-            fill = k.SHAPE_POLY_SET(one)
-            fill.Fracture() if hasattr(fill, 'Fracture') else None
+            fill = k.SHAPE_POLY_SET(zo)
+            if hasattr(fill, 'Fracture'):
+                fill.Fracture()
             z.SetFilledPolysList(layers[side], fill)
             z.SetIsFilled(True)
             b.Add(z)

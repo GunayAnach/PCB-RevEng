@@ -208,6 +208,9 @@ function drawWorld(ctx){
 
   const selNet = currentHighlightNet();
 
+  // --- painted copper planes (copper pen), under the traces ---
+  if (!View.hideTraces && typeof HCPlane !== "undefined") HCPlane.draw(ctx);
+
   // --- traces ---
   // "hide traces" is a hard override — it also suppresses the focused-net "show across
   // all layers" exception below, so every trace really disappears.

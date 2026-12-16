@@ -71,8 +71,8 @@ function drawTrace(ctx, t, selNet){
   ctx.lineWidth = t.width || 3;
   ctx.globalAlpha = 0.85 * fa;
   pathTrace(ctx, t); ctx.stroke();
-  // side-colored core so the layer is identifiable (and easy to aim an anchor at)
-  ctx.strokeStyle = SIDE_COLORS[t.side] || "#fff";
+  // lighter net-coloured core (easy to aim an anchor at; same colour on both sides of a via)
+  ctx.strokeStyle = traceCoreColor(t);
   ctx.lineWidth = Math.max((t.width||3)*0.55, 2/View.zoom);
   pathTrace(ctx, t); ctx.stroke();
   ctx.restore();
@@ -91,8 +91,22 @@ function strokeTraceBody(ctx, t){
   ctx.lineWidth = t.width || 3;
   pathTrace(ctx, t); ctx.stroke();
 }
+/* the lighter centre line of a trace: a tint of its NET colour, so a trace keeps one colour
+   through a via onto the other side (the side shows by dimming, not by a red/blue core) */
+const _coreTint = new Map();
+function traceCoreColor(t){
+  if (!t.netId) return SIDE_COLORS[t.side] || "#fff";
+  const c = netColor(t.netId); let v = _coreTint.get(c);
+  if (!v){
+    const m = /^#?([0-9a-f]{6})$/i.exec(c || "");
+    if (!m) v = c; else { const n = parseInt(m[1], 16), mix = k => Math.round(k + (255 - k) * 0.45);
+      v = "rgb(" + mix(n >> 16 & 255) + "," + mix(n >> 8 & 255) + "," + mix(n & 255) + ")"; }
+    _coreTint.set(c, v);
+  }
+  return v;
+}
 function strokeTraceCore(ctx, t){
-  ctx.strokeStyle = SIDE_COLORS[t.side] || "#fff";
+  ctx.strokeStyle = traceCoreColor(t);
   ctx.lineWidth = Math.max((t.width||3)*0.55, 2/View.zoom);
   pathTrace(ctx, t); ctx.stroke();
 }
