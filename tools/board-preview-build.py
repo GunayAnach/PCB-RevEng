@@ -115,6 +115,7 @@ def plane_area(shapes):
     return area
 
 
+CLEAR_MM = 0.4     # plane / fill clearance to other nets (matches the editor's HCPlane.CLEAR_MM)
 EDGE_MM = 0.3      # copper-to-board-edge clearance (matches the editor's HCPlane.EDGE_MM)
 
 
@@ -150,7 +151,7 @@ def add_planes(b, layers, planes, outline=None):
                 zo.AddHole(area.CHole(i, h))
             z.SetZoneName(f'pen {net or "no-net"} {side}')
             z.SetMinThickness(mm(0.1))
-            z.SetLocalClearance(mm(0.2))
+            z.SetLocalClearance(mm(CLEAR_MM))
             z.SetPadConnection(k.ZONE_CONNECTION_FULL)
             z.SetAssignedPriority(1 + rank)
             fill = k.SHAPE_POLY_SET(zo)

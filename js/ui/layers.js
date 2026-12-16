@@ -16,7 +16,8 @@ UI.refreshLayerList = () => {
     card.innerHTML = `
       <div class="layer-head">
         <button class="vis" title="Show / hide">${l.visible ? "👁" : "—"}</button>
-        <div class="name" style="cursor:pointer;${(l.visible && !(View.sideOff||{})[l.side]) ? "" : "opacity:.5;text-decoration:line-through"}" data-tip="Click the name to hide / show this side: its photo AND its traces, painted copper and parts (the eye hides the photo only). Opacity still works." title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
+        <div class="name" style="flex:0 1 auto;cursor:pointer;${(l.visible && !(View.sideOff||{})[l.side]) ? "" : "opacity:.5;text-decoration:line-through"}" data-tip="Click the name to hide / show this side: its photo AND its traces, painted copper and parts (the eye hides the photo only). Opacity still works." title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
+        <span class="layer-pick" style="flex:1;align-self:stretch;min-width:12px;cursor:default" title="Click here (or anywhere on the card) to select this layer"></span>
         <button class="del" title="Remove layer" ${mpLock}>✕</button>
       </div>
       <div class="layer-row">
@@ -41,15 +42,8 @@ UI.refreshLayerList = () => {
     card.addEventListener("click", (e)=>{
       if (e.target.closest("button,select,input,label")) return;
       UI.activeLayerId = l.id;
-      // selecting a side shows only that side (photo + copper); the other side's eye, name
-      // and opacity stay usable to bring it back for blending. X-ray / split keep both.
-      if (!View.split && !(typeof effXray === "function" && effXray()) && l.side){
-        View.sideOff = View.sideOff || {};
-        for (const x of State.layers){ if (x.side === l.side) x.visible = true; else if (x.side === "front" || x.side === "back") x.visible = false; }
-        for (const s of ["front", "back"]) View.sideOff[s] = (s !== l.side && (l.side === "front" || l.side === "back"));
-        View.sideOff[l.side] = false;
-        requestRender();
-      }
+      // selecting a card only selects it (and the draw side); showing / hiding a side is done
+      // with its name (photo + copper) or its eye (photo only)
       UI.refreshLayerList();
       if (typeof markDirty === "function") markDirty();   // persist the new active layer for reload
       UI.setDrawSide(l.side); // selecting the back image switches drawing to Back, etc.

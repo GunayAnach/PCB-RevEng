@@ -93,7 +93,8 @@ const HCPlane = {
     return false;
   },
 
-  clearance(){ return 0.2 * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
+  CLEAR_MM: 0.4,               // plane / fill clearance to other nets' copper
+  clearance(){ return HCPlane.CLEAR_MM * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
   /* copper never reaches the board edge: painted / filled copper keeps this distance inside
      the outline (fab minimum is ~0.3 mm; KiCad's DRC gets the same copper-to-edge value) */
   EDGE_MM: 0.3,

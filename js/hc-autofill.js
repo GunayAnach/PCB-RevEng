@@ -1,7 +1,7 @@
 /* ===== hc-autofill.js — fill copper areas from the photo (copper pen helpers) =====
    Autofill zone: click a trace (picks the net), then click an area: the area is flood-filled
    on the side's PHOTO (pixels of the same copper colour as where you clicked), never
-   crossing other nets' copper (+0.2 mm clearance) or the board edge. With no photo the fill
+   crossing other nets' copper (+0.4 mm clearance) or the board edge. With no photo the fill
    takes all free space up to other nets' copper and the edge (a KiCad-style zone fill).
    Autofill all: every net with traces on this side is grown from its traces over the
    copper area it sits on (largest nets first); nets that are only a thin track stay traces.
@@ -149,7 +149,7 @@ const HCFill = {
      nets / the board edge must not be raster steps. So: (1) a 3x3 majority pass removes photo
      speckle, (2) the region is grown ~0.25 mm INTO the blocked band around other nets' copper
      and the board edge (never across it: the band is ≥ 0.6 mm wide) so its stair-stepped
-     border is hidden there, and (3) the exact round clearance (0.2 mm around every via circle,
+     border is hidden there, and (3) the exact round clearance (0.4 mm around every via circle,
      pad ellipse / rectangle and curved trace) plus the 0.3 mm board-edge keep-out are then cut
      geometrically when drawn, in Gerbers and by KiCad's zone filler. Photo-traced edges are
      smoothed (Chaikin) so they read as drawn curves, not pixels. */

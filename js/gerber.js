@@ -133,7 +133,7 @@ function exportGerberLayer(side){
     tracks.push({ width: (t.width || 3) / pxPerMm, pts: t.points });
   }
   // HC fork: painted copper planes (copper pen). Emitted FIRST, as dark strokes / regions,
-  // then cleared (LPC) where erased and around other nets' copper (0.2 mm clearance, as the
+  // then cleared (LPC) where erased and around other nets' copper (0.4 mm clearance, as the
   // app draws it); pads, vias and traces are drawn dark on top afterwards.
   const planeOps = [];   // { clear, kind:"track"|"region"|"flash", width|dia, pts|x,y }
   if (typeof HCPlane !== "undefined"){
