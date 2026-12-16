@@ -306,7 +306,8 @@ function _kfJlc(input, q){
         const hit = toks.filter(t => all.includes(t)).length;
         return hit === toks.length ? 3 : 4 + (toks.length - hit);   // words found anywhere in the part's text
       };
-      res.parts = res.parts.map(x => [x, tier(x)]).sort((a, b) => a[1] - b[1] || (b[0].stock || 0) - (a[0].stock || 0)).map(a => a[0]);
+      // out-of-stock parts (often old "JLCPCB Assembly" placeholders) rank two match levels lower
+      res.parts = res.parts.map(x => [x, tier(x) + (x.stock > 0 ? 0 : 2)]).sort((a, b) => a[1] - b[1] || (b[0].stock || 0) - (a[0].stock || 0)).map(a => a[0]);
       _kfJlcCache.set(q, res);
     }
     _kfJlcRows(input, q, res);
