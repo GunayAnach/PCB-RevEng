@@ -145,8 +145,9 @@ def render_board(body):
     zoom = max(0.2, min(6.0, float(view.get("zoom") or 1)))
     w, h = (max(200, min(2400, int(view.get(k) or d))) for k, d in (("w", 1200), ("h", 800)))
     quality = "high" if view.get("quality") == "high" else "basic"
-    key = hashlib.sha1(body + b"|board3d|v1").hexdigest()
-    out = CACHE / (key + ".png")
+    glb = req.get("format") == "glb"
+    key = hashlib.sha1(body + b"|board3d|v2").hexdigest()
+    out = CACHE / (key + (".glb" if glb else ".png"))
     if out.is_file():
         return out
     with lock_for(key), tempfile.TemporaryDirectory(prefix="board3d-") as td:
@@ -161,6 +162,20 @@ def render_board(body):
                            capture_output=True, text=True, timeout=180, env=env)
         if r.returncode:
             raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:200])
+        if glb:
+            # a real 3D model the browser can orbit: board body, copper, mask, silk and part bodies
+            opts = (req.get("board") or {}).get("options") or {}
+            g = td / "board.glb"
+            cmd = [str(CLI), "pcb", "export", "glb", "-f", "-o", str(g), "--subst-models",
+                   "--include-tracks", "--include-pads", "--include-zones",
+                   "--include-silkscreen", "--include-soldermask", "--cut-vias-in-body"]
+            if opts.get("hideComponents"):
+                cmd.append("--no-components")
+            r = subprocess.run(cmd + [str(pcb)], capture_output=True, text=True, timeout=300, env=env)
+            if r.returncode or not g.is_file():
+                raise RuntimeError("KiCad GLB export failed: " + (r.stderr or r.stdout).strip()[-200:])
+            shutil.move(str(g), out)
+            return out
         cmd = [str(CLI), "pcb", "render", "-o", str(png), "-w", str(w), "-h", str(h), "--side", side,
                "--zoom", f"{zoom:.2f}", "--quality", quality, "--background", "opaque", "--use-board-stackup-colors"]
         if any(rot):
@@ -198,7 +213,7 @@ class H(http.server.BaseHTTPRequestHandler):
             out = render_board(self.rfile.read(n))
         except Exception as e:  # noqa: BLE001
             return self._send(500, f"render failed: {e}".encode()[:400], "text/plain")
-        self._send(200, out.read_bytes(), "image/png")
+        self._send(200, out.read_bytes(), "model/gltf-binary" if out.suffix == ".glb" else "image/png")
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)

@@ -242,11 +242,11 @@
       <select id="pcb3d-mask"><option>Green</option><option>Black</option><option>Blue</option><option>Red</option><option>Purple</option><option>White</option><option>Yellow</option></select>
       <label class="tb-label" for="pcb3d-silk">Silkscreen</label>
       <select id="pcb3d-silk"><option>White</option><option>Black</option><option>Yellow</option></select>
-      <label class="sch-chk" title="Ray-traced render: slower, nicer lighting"><input type="checkbox" id="pcb3d-high"> High quality</label>
-      <button type="button" id="pcb3d-render">Re-render</button>
+      <button type="button" id="pcb3d-render" title="Rebuild the 3D model from the current board">Rebuild</button>
+      <button type="button" id="pcb3d-snap" title="Save the current 3D view as a PNG">Snapshot</button>
       <span id="pcb3d-status" class="panel-hint" role="status"></span>
     </div>
-    <div id="pcb3d-wrap"><img id="pcb3d-img" alt="KiCad 3D render of the board"></div>
+    <div id="pcb3d-wrap"></div>
     <div id="pcb3d-hidebar">
       <span class="sh-label">Hide:</span>
       <label title="Show the bare board without part bodies"><input type="checkbox" id="pcb3d-hide-components"> Components</label>
@@ -1089,7 +1089,8 @@
 <script src="js/multiplayer.js?v=18-b2-px"></script>
 <script src="js/tour.js?v=2"></script>
 <script src="js/hc-canvas-input.js?v=1"></script>
-<script src="js/hc-3d.js?v=1"></script>
+<script src="js/hc-3d.js?v=2"></script>
+<script type="module" src="js/hc-3d-view.js?v=5"></script>
 <script src="js/main.js?v=155-pxsr"></script>
 <script src="js/hc-autoalign.js?v=2"></script>
 <script src="js/hc-mod.js?v=1"></script>

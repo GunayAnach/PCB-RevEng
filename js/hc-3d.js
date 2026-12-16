@@ -62,29 +62,35 @@ const HC3D = {
     };
   },
 
+  /* KiCad builds the real board and exports it as GLB; the viewer orbits it live */
+  async viewer(){
+    if (window.HC3DView) return window.HC3DView;
+    await new Promise(r => window.addEventListener("hc3dview-ready", r, { once: true }));
+    return window.HC3DView;
+  },
+  opts(){ return { mask: $("#pcb3d-mask").value, silk: $("#pcb3d-silk").value }; },
   async render(){
     const wrap = $("#pcb3d-wrap"), status = $("#pcb3d-status"), seq = ++this.seq;
-    const r = wrap.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-    const view = { ...this.view, w: Math.round(Math.max(320, r.width) * dpr), h: Math.round(Math.max(240, r.height) * dpr),
-                   quality: $("#pcb3d-high").checked ? "high" : "basic" };
-    status.textContent = "Rendering with KiCad…";
+    status.textContent = "Building the 3D model with KiCad…";
     wrap.classList.add("busy");
     try {
-      const res = await fetch("/api/board-3d", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                  body: JSON.stringify({ board: this.payload(), view }) });
+      const V = await this.viewer(); V.init(wrap);
+      const body = JSON.stringify({ board: this.payload(), format: "glb" });
+      if (body === this.lastBody && V.model){ V.colours(this.opts()); status.textContent = this.hint; return; }
+      const res = await fetch("/api/board-3d", { method: "POST", headers: { "Content-Type": "application/json" }, body });
       if (!res.ok) throw new Error((await res.text()).slice(0, 220) || "HTTP " + res.status);
-      const blob = await res.blob();
+      const buf = await res.arrayBuffer();
       if (seq !== this.seq) return;                     // a newer request superseded this one
-      if (this.url) URL.revokeObjectURL(this.url);
-      this.url = URL.createObjectURL(blob);
-      $("#pcb3d-img").src = this.url;
-      status.textContent = "Rendered by KiCad · drag to orbit · pinch or scroll to zoom";
+      await V.load(buf, this.opts());
+      this.lastBody = body;
+      status.textContent = this.hint;
     } catch (e) {
-      if (seq === this.seq) status.textContent = "3D render failed: " + e.message;
+      if (seq === this.seq) status.textContent = "3D model failed: " + e.message;
     } finally {
       if (seq === this.seq) wrap.classList.remove("busy");
     }
   },
+  hint: "KiCad model · drag to orbit · right-drag / Shift-drag to pan · scroll or pinch to zoom · double-click to reset",
   later(ms){ clearTimeout(this.timer); this.timer = setTimeout(() => this.render(), ms || 350); },
   enter(){ this.render(); },
 
@@ -93,35 +99,18 @@ const HC3D = {
     const save = (k, v) => { try { localStorage.setItem("pcbreveng.3d." + k, v); } catch(e){} };
     for (const id of ["mask", "silk"]){
       const el = $("#pcb3d-" + id); if (pref(id)) el.value = pref(id);
-      el.addEventListener("change", () => { save(id, el.value); this.later(0); });
+      el.addEventListener("change", () => { save(id, el.value); window.HC3DView?.colours(this.opts()); });   // recolour, no re-export
     }
-    $("#pcb3d-high").addEventListener("change", () => this.later(0));
-    for (const b of document.querySelectorAll("[data-3d-view]")) b.addEventListener("click", () => {
-      Object.assign(this.view, this.presets[b.dataset["3dView"]], { zoom: 1 }); this.later(0);
-    });
+    for (const b of document.querySelectorAll("[data-3d-view]")) b.addEventListener("click", () => window.HC3DView?.preset(b.dataset["3dView"]));
     const hide = this.hidden();
     for (const key of ["components","traces","labels","vias"]){
       const box = $("#pcb3d-hide-" + key); box.checked = !!hide[key];
       box.addEventListener("change", () => { const h = this.hidden(); h[key] = box.checked; save("hide", JSON.stringify(h)); this.later(0); });
     }
-    // drag to orbit (rendered on release), pinch / scroll to zoom
-    const wrap = $("#pcb3d-wrap"), img = $("#pcb3d-img");
-    let drag = null;
-    wrap.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, r: [...this.view.rotate] }; wrap.setPointerCapture(e.pointerId); });
-    wrap.addEventListener("pointermove", e => {
-      if (!drag) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      this.view.rotate = [Math.max(-89, Math.min(89, drag.r[0] + dy * 0.4)), 0, ((drag.r[2] + dx * 0.4 + 540) % 360) - 180];
-      img.style.transform = `perspective(900px) rotateX(${-dy * 0.15}deg) rotateY(${dx * 0.15}deg)`;
+    $("#pcb3d-snap").addEventListener("click", () => {
+      const V = window.HC3DView; if (!V?.model) return;
+      const a = document.createElement("a"); a.href = V.snapshot(); a.download = "board-3d.png"; a.click();
     });
-    const end = () => { if (!drag) return; drag = null; img.style.transform = ""; this.view.perspective = true; this.later(0); };
-    wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
-    const zoomBy = f => { this.view.zoom = Math.max(0.2, Math.min(6, this.view.zoom * f)); img.style.transform = `scale(${f})`; this.later(450); };
-    let g = null;
-    wrap.addEventListener("gesturestart", e => { e.preventDefault(); g = 1; }, { passive: false });
-    wrap.addEventListener("gesturechange", e => { e.preventDefault(); if (g){ zoomBy(e.scale / g); g = e.scale; } }, { passive: false });
-    wrap.addEventListener("gestureend", e => { e.preventDefault(); g = null; }, { passive: false });
-    wrap.addEventListener("wheel", e => { e.preventDefault(); if (g === null) zoomBy(Math.exp(-Math.max(-0.3, Math.min(0.3, e.deltaY * (e.ctrlKey ? 0.012 : 0.002))))); }, { passive: false });
     $("#pcb3d-render").addEventListener("click", () => this.later(0));
   },
 };
