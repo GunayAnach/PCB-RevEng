@@ -143,6 +143,19 @@ function exportGerberLayer(side){
       else if (sh[1].length >= 3) planeOps.push({ clear: sh[0] === "x", kind: "region", pts: sh[1] });
     }
     const cl = HCPlane.clearance();
+    // planes of different nets (e.g. a fill inside another): each one is cut out of the
+    // others with clearance and redrawn, so they never touch in the copper
+    if (new Set(planes.map(pl => pl.netId)).size > 1) for (const pl of planes){
+      const shapeOps = (grow, clear) => { for (const sh of pl.shapes){
+        if (sh[0] === "s") planeOps.push({ clear, kind: "track", width: (sh[1] + 2 * grow) / pxPerMm, pts: sh[2].length > 1 ? sh[2] : [sh[2][0], { x: sh[2][0].x + 0.01, y: sh[2][0].y }] });
+        else if (sh[0] === "p" && sh[1].length >= 3){ planeOps.push({ clear, kind: "region", pts: sh[1] });
+          if (grow) planeOps.push({ clear, kind: "track", width: 2 * grow / pxPerMm, pts: sh[1].concat([sh[1][0]]) }); } } };
+      shapeOps(cl, true); shapeOps(0, false);
+      for (const sh of pl.shapes){
+        if (sh[0] === "e") planeOps.push({ clear: true, kind: "track", width: sh[1] / pxPerMm, pts: sh[2].length > 1 ? sh[2] : [sh[2][0], { x: sh[2][0].x + 0.01, y: sh[2][0].y }] });
+        else if (sh[0] === "x" && sh[1].length >= 3) planeOps.push({ clear: true, kind: "region", pts: sh[1] });
+      }
+    }
     const foreign = (net) => net != null && planes.some(pl => pl.netId !== net);
     for (const t of State.traces){
       if (t.side !== side || t.points.length < 2 || !foreign(t.netId)) continue;

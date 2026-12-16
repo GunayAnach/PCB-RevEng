@@ -56,7 +56,8 @@ const HCPlane = {
   foreign(pl, netId){ return pl.netId != null && netId != null && netId !== pl.netId; },
   core(pl){
     const sig = pl.shapes.length; if (pl._core && pl._coreSig === sig && pl._coreOf === pl.shapes) return pl._core;
-    const c = { side: pl.side, netId: pl.netId, shapes: pl.shapes.filter(s => s[0] === "s" || s[0] === "p").map(s => s[0] === "s" ? ["s", 0, s[2]] : s) };
+    // fills (["p", pts, 1]) were built to keep clear of other nets: they never short them
+    const c = { side: pl.side, netId: pl.netId, shapes: pl.shapes.filter(s => s[0] === "s" || (s[0] === "p" && !s[2])).map(s => s[0] === "s" ? ["s", 0, s[2]] : s) };
     Object.defineProperty(pl, "_core", { value: c, writable: true, configurable: true, enumerable: false });
     Object.defineProperty(pl, "_coreSig", { value: sig, writable: true, configurable: true, enumerable: false });
     Object.defineProperty(pl, "_coreOf", { value: pl.shapes, writable: true, configurable: true, enumerable: false });
@@ -125,6 +126,17 @@ const HCPlane = {
         else { const r = f.shape === "oval" ? Math.min(w, h) / 2 + cl : cl; b.beginPath();
           if (b.roundRect) b.roundRect(-w / 2 - cl, -h / 2 - cl, w + 2 * cl, h + 2 * cl, r); else b.rect(-w / 2 - cl, -h / 2 - cl, w + 2 * cl, h + 2 * cl); b.fill(); }
         b.restore(); });
+    }
+    // other nets' painted areas / fills on this side, with clearance
+    for (const o of HCPlane.planes(pl.side)){
+      if (o === pl || o.netId === pl.netId) continue;
+      for (const sh of o.shapes){
+        if (sh[0] === "e" || sh[0] === "x") continue;
+        const pts = sh[0] === "s" ? sh[2] : sh[1]; if (!pts.some(q => near(q.x, q.y, sh[0] === "s" ? sh[1] : 0))) continue;
+        b.beginPath(); b.moveTo(pts[0].x, pts[0].y); for (const q of pts.slice(1)) b.lineTo(q.x, q.y);
+        if (sh[0] === "s"){ if (pts.length === 1) b.lineTo(pts[0].x + 0.01, pts[0].y); b.lineWidth = sh[1] + 2 * cl; b.stroke(); }
+        else { b.closePath(); b.fill(); b.lineWidth = 2 * cl; b.stroke(); }
+      }
     }
   },
 

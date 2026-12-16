@@ -117,12 +117,19 @@ def plane_area(shapes):
 
 def add_planes(b, layers, planes):
     """Painted copper planes → one filled copper zone per outline, on the plane's net:
-    a hand-painted ground / power / antenna plane exactly where it was painted."""
+    a hand-painted ground / power / antenna plane exactly where it was painted.
+    Smaller zones get a higher priority, so a fill lying inside another net's bigger zone
+    is carved out of it (with clearance) by the zone filler instead of overlapping it."""
+    outs = []
     for side, net, shapes in planes:
         if side not in layers or not shapes:
             continue
         area = plane_area(shapes)
         for i in range(area.OutlineCount()):
+            outs.append((abs(area.COutline(i).Area()), side, net, area, i))
+    outs.sort(key=lambda o: -o[0])
+    for rank, (_, side, net, area, i) in enumerate(outs):
+        if True:
             z = k.ZONE(b)
             z.SetLayer(layers[side])
             set_net(z, b, net)
@@ -136,7 +143,7 @@ def add_planes(b, layers, planes):
             z.SetMinThickness(mm(0.1))
             z.SetLocalClearance(mm(0.2))
             z.SetPadConnection(k.ZONE_CONNECTION_FULL)
-            z.SetAssignedPriority(1)
+            z.SetAssignedPriority(1 + rank)
             fill = k.SHAPE_POLY_SET(zo)
             if hasattr(fill, 'Fracture'):
                 fill.Fracture()
