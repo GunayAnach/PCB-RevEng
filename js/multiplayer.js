@@ -155,7 +155,7 @@ function mpBindDC(peer, dc){
   dc.onopen = () => {
     peer.open = true;
     mpClearCodeFields();   // handshake done — the big signaling codes are spent
-    mpSendObj(peer, { t: "hi", from: MP.id, name: MP.name, color: MP.color, host: MP.isHost });
+    mpSendObj(peer, { t: "hi", from: MP.id, name: MP.name, color: MP.color, host: MP.isHost, build: mpBuildId() });
     if (MP.isHost){
       // host is authoritative: push the full board + the guest permissions to the newcomer
       const core = mpCoreString();
@@ -312,6 +312,8 @@ function mpOnMsg(peer, raw){
     case "hi":
       peer.name = m.name || peer.name; peer.color = m.color || peer.color;
       peer.isHost = !!m.host;
+      if ((m.build || "old") !== mpBuildId() && typeof UI !== "undefined")
+        UI.toast(`⚠ ${peer.name || "A peer"}${peer.isHost ? " (host)" : ""} is running ${m.build ? "a different" : "an older"} PCB RevEng build — reload that tab so photos and alignment stay in step.`, 14000);
       mpRefreshUI();
       break;
     case "cur":
@@ -437,6 +439,13 @@ function mpHostViolation(prevStr, nextStr){
 /* the shareable project core: everything serializeProject saves, minus the
    embedded image bytes (those travel separately, and only when opted in).
    Built the same way on every peer, so equal boards give equal strings. */
+/* identity of the loaded app code: the versioned script URLs, hashed */
+function mpBuildId(){
+  if (MP._build) return MP._build;
+  const src = [...document.querySelectorAll("script[src]")].map(s => s.getAttribute("src")).join("|");
+  return MP._build = (layerContentRev(src) || "dev").slice(2);
+}
+
 function mpCoreString(){
   const s = JSON.parse(serializeProject());
   // dataURL: image bytes travel separately (opt-in). visible/opacity: per-user VIEW
@@ -505,6 +514,19 @@ function mpTryApply(){
   }
 }
 
+/* tell the user (once per layer + version) why a photo disappeared instead of drawing it misaligned */
+function mpWarnPixelMismatch(ex, m){
+  MP._pxWarned ||= new Set();
+  const key = m.id + "|" + (m.imageRev || "none");
+  if (MP._pxWarned.has(key)) return;
+  MP._pxWarned.add(key);
+  const why = !m.imageRev ? "the room's copy comes from a device running an older PCB RevEng build (reload that tab)"
+            : "the room has a different version of this photo (e.g. cropped elsewhere)";
+  if (typeof UI !== "undefined" && UI.toast)
+    UI.toast(`“${m.name || ex.name}”: this device's photo doesn't match the room's alignment — ${why}. Hidden until the matching image arrives, so nothing is shown misaligned.`, 14000);
+  if (typeof mpConnected === "function" && mpConnected()) setTimeout(() => mpBroadcast({ t: "imgreq", from: MP.id }), 500);
+}
+
 function mpApplyCore(coreStr){
   const s = _wrapLegacyBoards(JSON.parse(coreStr));
   State.pxPerMm = s.pxPerMm || 10;
@@ -530,7 +552,14 @@ function mpApplyCore(coreStr){
   const curBoardId = activeBoard().id;
   const adoptLayer = (m) => {
     const ex = old.get(m.id);
-    const same = ex && (ex.imageRev || null) === (m.imageRev || null) && (ex.url || null) === (m.url || null);
+    // keep our bitmap only when it is provably the pixels this transform was made for:
+    // same pixel id (a missing id on either side never counts) and same pixel size
+    const exSize = ex ? layerPxSize(ex) : [null, null];
+    const sizeOk = !m.pxW || !exSize[0] || (exSize[0] === m.pxW && exSize[1] === m.pxH);
+    const idOk = m.url ? (ex?.url || null) === m.url
+                       : !!(ex && ex.imageRev && ex.imageRev === m.imageRev);
+    const same = ex && idOk && sizeOk && (ex.url || null) === (m.url || null);
+    if (ex && !same && (ex.img || ex.dataURL) && !m.url) mpWarnPixelMismatch(ex, m);
     if (same){
       const img = ex.img, dataURL = ex.dataURL, tiles = ex.tiles;
       Object.assign(ex, m);

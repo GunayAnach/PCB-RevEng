@@ -1220,6 +1220,7 @@ function addLayerFromImage(img, name, dataURL, url){
     visible: true, opacity: side === "front" || State.layers.length===0 ? 1 : 0.6,
     tx: center.x, ty: center.y, scale: 1, rot: 0,
     mirror: side === "back", locked: false,
+    imageRev: url ? null : layerContentRev(dataURL), pxW: img.width, pxH: img.height,
   };
   buildLayerTiles(layer);
   State.layers.push(layer);

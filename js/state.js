@@ -426,6 +426,25 @@ function ensureLayerImgId(l){   // lazily register a layer's current pixels (fir
   return l.imgId;
 }
 
+/* Pixel identity. A layer's transform (tx/ty/scale/warp) only means something for the exact
+   pixels it was made with. imageRev names those pixels: a random id for a bake (crop,
+   deskew, replace) and a content hash for an uploaded photo, so two devices that loaded
+   the same file agree, while an older/other copy never matches by accident (a null rev
+   used to match ANY other null rev and paired one device's photo with another's
+   transform). pxW/pxH: the logical pixel size the transform assumes. */
+function layerContentRev(dataURL){
+  if (!dataURL) return null;
+  let h = 0x811c9dc5 ^ dataURL.length;
+  const step = Math.max(1, Math.floor(dataURL.length / 8192));
+  for (let i = 0; i < dataURL.length; i += step){ h ^= dataURL.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  for (let i = Math.max(0, dataURL.length - 256); i < dataURL.length; i++){ h ^= dataURL.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return "c-" + dataURL.length.toString(36) + "-" + h.toString(36);
+}
+function layerPxSize(l){
+  const w = l.img && l.img.width, h = l.img && l.img.height;
+  return w && h ? [w, h] : [l.pxW || null, l.pxH || null];
+}
+
 function _layerMeta(l){
   return {
     id:l.id, name:l.name, side:l.side, visible:l.visible, opacity:l.opacity,
@@ -436,6 +455,7 @@ function _layerMeta(l){
     url:l.url || null,
     warp:l.warp || null, imgId: ensureLayerImgId(l), imageRev:l.imageRev || null,
     imgW:l.imgW || null, imgH:l.imgH || null,
+    pxW: layerPxSize(l)[0], pxH: layerPxSize(l)[1],
   };
 }
 
@@ -805,6 +825,7 @@ function _serializeLayer(l){
     // image share) — the bitmap is stretched back to this on load so scale/warp math,
     // which assumes the ORIGINAL pixel dimensions, keeps working
     imgW: l.imgW || null, imgH: l.imgH || null,
+    pxW: layerPxSize(l)[0], pxH: layerPxSize(l)[1],
   };
 }
 
@@ -911,6 +932,8 @@ function loadProject(json, done){
   if (!pending){ done && done(); return; }
   const settle = () => { if (--pending === 0 && done) done(); };
   for (const [board, m] of jobs){
+    // photos saved before pixel identities existed get their content id now
+    if (!m.url && m.dataURL && !m.imageRev) m.imageRev = layerContentRev(m.dataURL);
     const layer = { ...m, img: null };
     board.layers.push(layer);
     if (m.url){
@@ -936,6 +959,12 @@ function loadProject(json, done){
         // a downscaled multiplayer stand-in stretches back to its logical size
         const bmp = fitBitmapTo(img, m.imgW, m.imgH);
         layer.img = bmp;
+        // the saved transform was made for pixels of a different size: never draw them
+        // together silently (that is the "components no longer line up" failure)
+        if (m.pxW && m.pxH && (bmp.width !== m.pxW || bmp.height !== m.pxH)){
+          layer._pxMismatch = [m.pxW, m.pxH, bmp.width, bmp.height];
+          setTimeout(() => typeof UI !== "undefined" && UI.toast && UI.toast(`⚠ “${layer.name}”: saved alignment is for a ${m.pxW}×${m.pxH} image but this photo is ${bmp.width}×${bmp.height} — it will not line up. Re-load the right photo or re-align.`, 12000), 0);
+        }
         // rebuild the LOD tile pyramid for big uploaded images
         if (typeof ImageTiles !== "undefined" && ImageTiles.shouldTile(bmp)){
           const t = ImageTiles.build(bmp); if (t) layer.tiles = t;
