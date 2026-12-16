@@ -202,6 +202,7 @@ const HCPen = {
   },
   wpx(){ return HCPen.width() * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
   active(){ return Tools.name === "pen"; },
+  erasing(e){ const m = document.getElementById("pen-mode"); return !!((e && e.altKey) ^ (m && m.value === "erase")); },
 
   probe(shape){ return { side: HCPen.side, shapes: [shape] }; },
   contacts(pl){
@@ -269,14 +270,15 @@ const HCPen = {
     e.preventDefault(); e.stopImmediatePropagation();
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
-    if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, e.altKey); return; }
-    HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = !!e.altKey;
+    if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
+    HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = HCPen.erasing(e);
     if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
     try { View.canvas.setPointerCapture(e.pointerId); } catch(_){}
     requestRender();
   },
   move(e){
     if (!HCPen.active()) return;
+    if (View.canvas.style.cursor !== "none") View.canvas.style.cursor = "none";
     const w = HCPen.world(e); HCPen.cursor = w;
     if (HCPen.pts){
       e.stopImmediatePropagation();
@@ -431,8 +433,17 @@ const HCPen = {
       requestRender();
     }
     if (HCPen.active() && HCPen.cursor && !HCPen.pts && !HCPen.poly){
-      ctx.globalAlpha = 0.9; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1 / z; ctx.setLineDash([3 / z, 3 / z]);
+      ctx.globalAlpha = 0.9; ctx.strokeStyle = HCPen.erasing() ? "#ff9b9b" : "#fff"; ctx.lineWidth = 1 / z; ctx.setLineDash([3 / z, 3 / z]);
       ctx.beginPath(); ctx.arc(HCPen.cursor.x, HCPen.cursor.y, HCPen.wpx() / 2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // the pen's own crosshair, drawn at exactly the point a click places (the system
+    // cursor is hidden over the board), so polygon corners land precisely under it
+    if (HCPen.active() && HCPen.cursor){
+      const c = HCPen.cursor, a = 7 / z, g = 2 / z;
+      ctx.globalAlpha = 1; ctx.lineWidth = 3 / z; ctx.strokeStyle = "rgba(0,0,0,.75)";
+      const cross = () => { ctx.beginPath(); ctx.moveTo(c.x - a, c.y); ctx.lineTo(c.x - g, c.y); ctx.moveTo(c.x + g, c.y); ctx.lineTo(c.x + a, c.y);
+        ctx.moveTo(c.x, c.y - a); ctx.lineTo(c.x, c.y - g); ctx.moveTo(c.x, c.y + g); ctx.lineTo(c.x, c.y + a); ctx.stroke(); };
+      cross(); ctx.lineWidth = 1.2 / z; ctx.strokeStyle = HCPen.erasing() ? "#ff9b9b" : "#fff"; cross();
     }
     ctx.restore();
   },
@@ -442,6 +453,7 @@ const HCPen = {
     host.addEventListener("pointerdown", e => HCPen.down(e), true);
     window.addEventListener("pointermove", e => HCPen.move(e), true);
     window.addEventListener("pointerup", e => HCPen.up(e), true);
+    host.addEventListener("pointerleave", () => { if (HCPen.active()){ HCPen.cursor = null; requestRender(); } });
     host.addEventListener("dblclick", e => { if (HCPen.active()) e.stopImmediatePropagation(); }, true);
     host.addEventListener("contextmenu", e => { if (HCPen.active() && (e.ctrlKey || HCPen.poly)){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // Ctrl-click on a Mac = no menu
     window.addEventListener("keydown", e => {
@@ -453,13 +465,13 @@ const HCPen = {
     window.addEventListener("blur", () => { if (HCPen.poly) HCPen.polyDone(); });
     const dw = window.drawWorld;
     window.drawWorld = function(ctx){ const r = dw.apply(this, arguments); try { HCPen.overlay(ctx); } catch(e){ console.warn(e); } return r; };
-    TOOL_HINTS.pen = "Paint copper that stays (a plane, like an etch-resist pen) · it takes the net it lands on and absorbs same-net traces · Ctrl/⌘+clicks = filled polygon (click inside to cut in, release to fill) · Alt-drag erases · [ / ] size · Ctrl+Z undoes one stroke";
+    TOOL_HINTS.pen = "Paint copper that stays (a plane, like an etch-resist pen) · it takes the net it lands on and absorbs same-net traces · Ctrl/⌘+clicks = filled polygon (click inside to cut in, release to fill) · Fill / Erase menu (or Alt) erases · [ / ] size · Ctrl+Z undoes one stroke";
     const st = window.setTool;
     window.setTool = function(name){
       if (HCPen.poly && name !== "pen") HCPen.poly = null;
       const r = st.apply(this, arguments);
       const bar = document.getElementById("pen-bar"); if (bar) bar.hidden = name !== "pen";
-      if (name === "pen") View.canvas.style.cursor = "crosshair";
+      if (name === "pen") View.canvas.style.cursor = "none";
       return r;
     };
     const pl = HCBoard.pourList;

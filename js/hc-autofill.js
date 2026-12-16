@@ -207,8 +207,31 @@ const HCFill = {
     }
     return { polys: polys.length, absorbed };
   },
+  /* Erase mode: one click on painted / filled copper removes that connected area */
+  eraseAt(side, w){
+    const pl = HCPlane.planes(side).find(p => HCPlane.coversPt(p, w.x, w.y, 0));
+    if (!pl){ UI.toast("Autofill erase: click on painted or filled copper"); return; }
+    const r = this.fillAt(side, pl.netId, w);
+    if (r.error){ UI.toast("Autofill erase: " + r.error); return; }
+    const polys = this.outlines(r.G, r.region);
+    if (!polys.length){ UI.toast("Autofill erase: nothing to erase there"); return; }
+    pushUndo("autofill erase " + getNet(pl.netId).name);
+    for (const pts of polys) pl.shapes.push(["x", pts]);
+    this.mode = null; this.refreshButtons(); HCPen.after();
+    UI.setHint("Autofill erase: removed a " + getNet(pl.netId).name + " area · Ctrl+Z undoes it");
+  },
+  eraseAll(){
+    const side = UI.copperSide(), list = HCPlane.planes(side);
+    if (!list.length){ UI.toast("No painted or filled copper on " + side); return; }
+    if (!confirm("Erase ALL painted / filled copper on " + side + " (" + list.length + " net area(s))? Absorbed traces go with it. Ctrl+Z undoes it.")) return;
+    pushUndo("erase all fills " + side);
+    State.hcPours = State.hcPours.filter(p => !list.includes(p));
+    HCPen.after();
+    UI.setHint("Erased all painted / filled copper on " + side + " · Ctrl+Z undoes it");
+  },
   zoneClick(w){
     const side = UI.copperSide();
+    if (HCPen.erasing()){ this.eraseAt(side, w); return; }
     if (this.mode === "pick"){
       const hits = HCPen.contacts({ side, shapes: [["s", Math.max(6 / View.zoom, 2), [w]]] }).filter(h => h.netId != null && getNet(h.netId));
       const h = hits.find(x => x.kind === "trace") || hits[0];
@@ -281,8 +304,10 @@ const HCFill = {
     UI.setHint(n ? "Absorbed " + n + " hand-drawn trace(s) into their fills (vias, parts, labels and silkscreen stay) · Ctrl+Z undoes it" : "No traces lie on a fill of their own net");
   },
   refreshButtons(){
-    const b = document.getElementById("fill-zone"); if (b) b.classList.toggle("active", !!this.mode);
-    if (b) b.textContent = this.mode === "pick" ? "Click a trace…" : this.mode === "area" ? "Click the area…" : "Autofill zone";
+    const er = typeof HCPen !== "undefined" && HCPen.erasing(), b = document.getElementById("fill-zone"), a = document.getElementById("fill-all");
+    if (b) b.classList.toggle("active", !!this.mode);
+    if (b) b.textContent = this.mode === "pick" ? "Click a trace…" : this.mode === "area" ? "Click the area…" : er ? "Autoerase zone" : "Autofill zone";
+    if (a) a.textContent = er ? "Erase all" : "Autofill all";
   },
   install(){
     const bar = document.getElementById("pen-bar"); if (!bar || document.getElementById("fill-zone")) return;
@@ -292,12 +317,18 @@ const HCFill = {
       '<label class="tb-label" for="fill-tol" title="Colour tolerance for the photo fill: higher = spreads over more varied copper shades, lower = stops at smaller colour changes">Tol</label>' +
       '<input id="fill-tol" type="number" min="5" max="150" step="5" value="40" style="width:46px" title="Colour tolerance for the photo fill: higher = spreads over more varied copper shades, lower = stops at smaller colour changes">' +
       '<button type="button" id="fill-absorb" class="tb-btn" title="Remove hand-drawn traces that lie on a fill of their own net: their copper becomes part of the fill. Vias, parts, labels and silkscreen stay.">Absorb traces</button>');
+    this.refreshButtons();
     const tol = document.getElementById("fill-tol");
     try { const v = localStorage.getItem(this.tolKey); if (v) tol.value = v; } catch(e){}
     tol.addEventListener("change", () => { try { localStorage.setItem(this.tolKey, tol.value); } catch(e){} });
-    document.getElementById("fill-zone").addEventListener("click", () => { this.mode = this.mode ? null : "pick"; this.net = null; this.refreshButtons();
-      if (this.mode) UI.setHint("Autofill zone: click a trace of the net to fill with (Esc cancels)"); });
-    document.getElementById("fill-all").addEventListener("click", () => this.fillAll());
+    document.getElementById("fill-zone").addEventListener("click", () => { this.mode = this.mode ? null : (HCPen.erasing() ? "area" : "pick"); this.net = null; this.refreshButtons();
+      if (this.mode) UI.setHint(HCPen.erasing() ? "Autofill erase: click inside the painted / filled area to remove (Esc cancels)" : "Autofill zone: click a trace of the net to fill with (Esc cancels)"); });
+    document.getElementById("fill-all").addEventListener("click", () => HCPen.erasing() ? this.eraseAll() : this.fillAll());
+    const modeSel = document.getElementById("pen-mode");
+    if (modeSel){
+      try { const v = localStorage.getItem("pcbreveng.penMode"); if (v) modeSel.value = v; } catch(e){}
+      modeSel.addEventListener("change", () => { try { localStorage.setItem("pcbreveng.penMode", modeSel.value); } catch(e){} this.mode = null; this.refreshButtons(); requestRender(); });
+    }
     document.getElementById("fill-absorb").addEventListener("click", () => this.absorbAll());
     window.addEventListener("keydown", e => { if (e.key === "Escape" && this.mode){ this.mode = null; this.refreshButtons(); UI.setHint("Autofill zone cancelled"); } }, true);
     const host = document.getElementById("canvas-wrap") || document.getElementById("canvas").parentNode;
@@ -306,6 +337,7 @@ const HCFill = {
       e.preventDefault(); e.stopImmediatePropagation();
       const pt = canvasPoint(e); this.zoneClick(screenToWorld(pt.x, pt.y));
     }, true);
+    this.refreshButtons();
     const st = window.setTool;
     window.setTool = function(name){ if (name !== "pen" && HCFill.mode){ HCFill.mode = null; HCFill.refreshButtons(); } return st.apply(this, arguments); };
   },
