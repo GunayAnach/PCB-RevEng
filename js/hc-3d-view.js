@@ -48,7 +48,8 @@ const V = {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1b1f26);
     this.scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.6));
+    this.scene.environmentIntensity = 0.55;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.45));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 3); this.scene.add(sun);
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.0001, 100);
     const c = this.controls = new OrbitControls(this.camera, r.domElement);
@@ -103,16 +104,28 @@ const V = {
         const n = (m.name + " " + mat.name).toLowerCase();
         const isMask = mat.userData.mask || /mask/.test(n) || (!/^board_/.test(m.name || "") && mat.transparent && mat.opacity < 1);
         if (isMask) mat.userData.mask = true;
-        if (mask != null && isMask){ mat.color.setHex(mask); mat.transparent = true; mat.opacity = 0.9; mat.roughness = 0.4; mat.metalness = 0; mat.needsUpdate = true; }
-        else if (silk != null && /silkscreen/.test(n)) mat.color.setHex(silk);
+        if (mask != null && isMask){
+          // KiCad-like: the mask is see-through enough that copper under it reads as raised, lighter lines
+          mat.color.setHex(mask); mat.transparent = true; mat.opacity = 0.88; mat.roughness = 0.55; mat.metalness = 0;
+          mat.envMapIntensity = 0.35; mat.depthWrite = false; mat.needsUpdate = true; m.renderOrder = 1;
+        }
+        else if (silk != null && /silkscreen/.test(n)){ mat.color.setHex(silk); mat.transparent = true; mat.opacity = 1; m.renderOrder = 3; }
+        else if (mask != null && /^board_(copper|via)/.test(m.name || "")){
+          // copper under the mask, drawn after it (the mask writes no depth) so every trace
+          // reads as a raised, lighter line in the mask colour, as in KiCad's 3D viewer
+          mat.color.setHex(mask).lerp(new THREE.Color(0xd8f0c0), 0.36); mat.metalness = 0.1; mat.roughness = 0.45;
+          mat.envMapIntensity = 0.5; mat.transparent = true; mat.opacity = 1; mat.needsUpdate = true; m.renderOrder = 2;
+        }
+        else if (/^board_pad/.test(m.name || "")){ mat.color.setHex(0xd9d9d6); mat.metalness = 0.9; mat.roughness = 0.3; mat.transparent = true; mat.opacity = 1; m.renderOrder = 2; }   // HASL pads
       }
     });
     this.dirty = true;
   },
   preset(name){
     this.last = name;
-    const n = this.normal.clone(), up = n.x || n.y ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
-    // "board up" in the picture: KiCad's -Y (screen top) when the normal is Z
+    // KiCad's GLB: X = board x, Y = up out of the top side, Z = board y (screen-down in the
+    // Board view), so "screen up" is -Z. With the wrong sign the board came out turned 180°.
+    const n = this.normal.clone(), up = n.y ? new THREE.Vector3(0, 0, -1) : n.x ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, -1, 0);
     const side = new THREE.Vector3().crossVectors(up, n).normalize();
     const d = this.size * 2.1;
     let dir;

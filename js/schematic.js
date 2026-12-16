@@ -802,6 +802,10 @@ Sch.arrangeAI = async () => {
     const hadWires = State.schWires.length > 0;
     if (hadWires){ State.schWires = []; Sch.selWire = null; Sch.selWires = null; Sch.selSeg = null; }
     for (const c of State.components) delete c.schW;   // laid out afresh → boxes re-fit their names
+    // this layout moves EVERY symbol, hand-placed ones included, so their hand positions are
+    // gone: drop the flag. Leaving it made "Board layout" anchor U1 (etc.) wherever the last
+    // layout had thrown it and build the board around that, e.g. the IC pushed to the top.
+    for (const c of State.components) delete c.schManual;
     let n = 0;
     for (const c of State.components){
       const p = byRef.get(String(c.ref));
@@ -3743,6 +3747,7 @@ Sch.wire = () => {
     pushUndo("arrange schematic");
     if (hadWires){ State.schWires = []; Sch.selWire = null; Sch.selWires = null; Sch.selSeg = null; }
     for (const c of State.components) delete c.schW;   // laid out afresh → boxes re-fit their names
+    for (const c of State.components) delete c.schManual;   // every symbol moved: hand positions are gone
     const geo = (Sch.invalidate(), Sch.geo());
     const pos = schArrange(mode, geo);
     for (const c of State.components){
