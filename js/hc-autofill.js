@@ -222,13 +222,50 @@ const HCFill = {
   },
 
   /* ---------- actions ---------- */
+  /* 4-neighbour dilation of `m` by `steps` cells, only into cells where ok(c) */
+  dilate(G, m, steps, ok){
+    const W = G.gw, n = W * G.gh; let cur = m;
+    for (let k = 0; k < steps; k++){
+      const nx = new Uint8Array(cur); let grew = 0;
+      for (let c = 0; c < n; c++){
+        if (cur[c] || !ok(c)) continue; const i = c % W;
+        if ((i > 0 && cur[c - 1]) || (i < W - 1 && cur[c + 1]) || (c >= W && cur[c - W]) || (c + W < n && cur[c + W])){ nx[c] = 1; grew++; }
+      }
+      cur = nx; if (!grew) break;
+    }
+    return cur;
+  },
+  GAP_MM: 0.35,   // openings narrower than ~2x this between traces / pads count as closed
+  /* Zone fill = the enclosed area around the click, like KiCad's island of a zone:
+     - ALL drawn copper is a wall, the net's own traces too (before, the fill was allowed to run
+       ALONG its own net's traces and came out in a far corner of the board);
+     - small openings between trace ends / pads are closed (walls grown by GAP_MM for the flood,
+       the fill is then grown back to the real clearance line, so it only peeks into a gap);
+     - finally the fill takes in the same-net copper it touches (≤0.6 mm deep), joining it. */
   fillAt(side, net, w, opts){
     const G = this.grid(), photo = this.photo(side, G), blocked = this.blocked(side, net, G, opts && opts.extra);
-    const allowed = this.sameNet(side, net, G), region = new Uint8Array(G.gw * G.gh);
+    const same = this.sameNet(side, net, G), n = G.gw * G.gh, region = new Uint8Array(n);
     const sd = this.cell(G, w);
     if (sd < 0) return { error: "outside the board" };
     if (blocked[sd]) return { error: "that spot is another net's copper (or too close to it / the board edge)" };
-    this.flood(G, [sd], photo, blocked, allowed, region, this.tol());
+    if (opts && opts.erase){                              // erase: the painted area itself is the region
+      this.flood(G, [sd], photo, blocked, same, region, this.tol()); this.smooth(G, region, blocked);
+      return { G, region: this.refine(G, region, blocked), photo: !!photo, cells: region.reduce((a, b) => a + b, 0) };
+    }
+    const wall = new Uint8Array(n); for (let c = 0; c < n; c++) wall[c] = blocked[c] || same[c] ? 1 : 0;
+    const gap = Math.max(0, Math.round(this.GAP_MM * this.ppm() / G.s));
+    let walls = this.dilate(G, wall, gap, () => true);
+    if (walls[sd]) walls = wall;                         // clicked in a narrow spot: no gap closing there
+    if (wall[sd]){                                       // clicked ON the net's own trace: start beside it
+      const W = G.gw; let s2 = -1;
+      for (let r = 1; r < 40 && s2 < 0; r++) for (const c of [sd - r, sd + r, sd - r * W, sd + r * W]) if (c >= 0 && c < n && !walls[c]){ s2 = c; break; }
+      if (s2 < 0) return { error: "click in the empty area to fill, next to the trace" };
+      this.flood(G, [s2], photo, walls, null, region, this.tol());
+    } else this.flood(G, [sd], photo, walls, null, region, this.tol());
+    // grow back to the real walls (the clearance line), then join touching same-net copper
+    let reg = this.dilate(G, region, gap + 1, c => !wall[c]);
+    reg = this.dilate(G, reg, Math.max(1, Math.round(0.6 * this.ppm() / G.s)), c => !!same[c] && !blocked[c]);
+    region.set(reg);
     this.smooth(G, region, blocked);
     const cells = region.reduce((a, b) => a + b, 0);
     return { G, region: this.refine(G, region, blocked), photo: !!photo, cells };
@@ -257,7 +294,7 @@ const HCFill = {
   eraseAt(side, w){
     const pl = HCPlane.planes(side).find(p => HCPlane.coversPt(p, w.x, w.y, 0));
     if (!pl){ UI.toast("Autofill erase: click on painted or filled copper"); return; }
-    const r = this.fillAt(side, pl.netId, w);
+    const r = this.fillAt(side, pl.netId, w, { erase: true });
     if (r.error){ UI.toast("Autofill erase: " + r.error); return; }
     const polys = this.outlines(r.G, r.region);
     if (!polys.length){ UI.toast("Autofill erase: nothing to erase there"); return; }
