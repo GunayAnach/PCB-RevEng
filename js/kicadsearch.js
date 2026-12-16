@@ -263,6 +263,7 @@ function _kfJlcRows(input, q, res){
   h.className = "kf-jlch"; h.style.cssText = "padding:4px 9px;color:#8fb3d9;border-top:1px solid #3c4856;font-size:11px";
   h.textContent = res === null ? "JLCPCB / LCSC: searching “" + q + "”…" : res.error ? "JLCPCB / LCSC: " + res.error
     : "JLCPCB / LCSC parts (" + res.total + ") — pick one to download its footprint + 3D model into the library";
+  if (res && res.error){ h.style.cursor = "pointer"; h.addEventListener("mousedown", e => { e.preventDefault(); _kfJlcCache.delete(q); _kfJlc(input, q); }); }
   _kfBox.appendChild(h);
   for (const x of (res && res.parts) || []){
     const d = document.createElement("div");
@@ -281,17 +282,30 @@ function _kfJlc(input, q){
   _kfJlcQ = q; clearTimeout(_kfJlcT);
   if (_kfJlcCache.has(q)) return _kfJlcRows(input, q, _kfJlcCache.get(q));
   _kfJlcRows(input, q, null);
-  _kfJlcT = setTimeout(() => {
-    fetch("/api/parts/search?q=" + encodeURIComponent(q)).then(r => r.json().then(j => r.ok ? j : { error: j.error || j.detail || ("HTTP " + r.status) }))
-      .catch(e => ({ error: "search unavailable (" + e.message + ")" }))
-      .then(res => { if (!res.error) _kfJlcCache.set(q, res); _kfJlcRows(input, q, res); });
-  }, 450);
+  // a dropped connection (Studio service restarting, Wi-Fi blip) is retried twice before
+  // it is reported; clicking the header row searches again
+  const get = (n) => fetch("/api/parts/search?q=" + encodeURIComponent(q), { cache: "no-store" })
+    .then(r => r.json().catch(() => ({ error: "HTTP " + r.status })).then(j => r.ok ? j : { error: j.error || j.detail || ("HTTP " + r.status) }))
+    .catch(e => n > 0 ? new Promise(ok => setTimeout(ok, 1200)).then(() => get(n - 1))
+                      : { error: "could not reach the parts service (" + e.message + ") — click here to retry" });
+  _kfJlcT = setTimeout(() => get(2).then(res => {
+    if (!res.error){
+      // parts in stock first (JLC lists many zero-stock "JLCPCB Assembly" placeholders)
+      res.parts = res.parts.map((x, i) => [x, i]).sort((a, b) => ((b[0].stock > 0) - (a[0].stock > 0)) || a[1] - b[1]).map(a => a[0]);
+      _kfJlcCache.set(q, res);
+    }
+    _kfJlcRows(input, q, res);
+  }), 450);
 }
 async function _kfJlcPick(input, lcsc, row){
   if (row) row.textContent = "⏳ downloading " + lcsc + " from JLCPCB / EasyEDA…";
   try {
-    const r = await fetch("/api/parts/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lcsc }) });
-    const j = await r.json();
+    let r = null;
+    for (let n = 0; n < 3 && !r; n++){
+      try { r = await fetch("/api/parts/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lcsc }) }); }
+      catch(e){ if (n === 2) throw new Error("could not reach the parts service (" + e.message + ")"); await new Promise(ok => setTimeout(ok, 1500)); }
+    }
+    const j = await r.json().catch(() => ({ error: "HTTP " + r.status }));
     if (!r.ok) throw new Error(j.error || j.detail || ("HTTP " + r.status));
     const bare = j.footprint.slice(j.footprint.indexOf(":") + 1);
     if (!KicadFootprints.includes(bare)) KicadFootprints.push(bare);
