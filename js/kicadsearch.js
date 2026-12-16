@@ -304,7 +304,7 @@ function _kfJlc(input, q){
         if (m.startsWith(nq)) return 1;
         if (m.includes(nq)) return 2;
         const hit = toks.filter(t => all.includes(t)).length;
-        return hit === toks.length ? 3 : 4 + (toks.length - hit);
+        return hit === toks.length ? 3 : 4 + (toks.length - hit);   // words found anywhere in the part's text
       };
       res.parts = res.parts.map(x => [x, tier(x)]).sort((a, b) => a[1] - b[1] || (b[0].stock || 0) - (a[0].stock || 0)).map(a => a[0]);
       _kfJlcCache.set(q, res);

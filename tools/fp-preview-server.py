@@ -234,27 +234,48 @@ def parts_db():
         return {}
 
 
-def jlc_search(q, page=1, size=50):
+def _jlc_query(q, page, size, in_stock):
     import urllib.request
-    body = json.dumps({"keyword": q[:120], "currentPage": max(1, int(page)), "pageSize": max(1, min(50, int(size)))}).encode()
-    req = urllib.request.Request(JLC_SEARCH, data=body, headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 PCB-RevEng"})
+    body = {"keyword": q[:120], "currentPage": max(1, int(page)), "pageSize": max(1, min(50, int(size)))}
+    if in_stock:
+        body["stockFlag"] = True
+    req = urllib.request.Request(JLC_SEARCH, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 PCB-RevEng"})
     with urllib.request.urlopen(req, timeout=25) as r:
         d = json.load(r)
     info = ((d.get("data") or {}).get("componentPageInfo") or {})
+    return info.get("total") or 0, info.get("list") or []
+
+
+def jlc_search(q, page=1, size=50):
+    """JLC's keyword search is strict (every word must match one field), so besides the
+    query itself we also ask for in-stock parts and, for several words, for the in-stock
+    parts matching all but one word; the client ranks closest match first, then stock."""
+    from concurrent.futures import ThreadPoolExecutor
+    words = q.split()
+    jobs = [(q, False), (q, True)]
+    if 1 < len(words) <= 4:
+        jobs += [(" ".join(words[:i] + words[i + 1:]), True) for i in range(len(words))]
+    with ThreadPoolExecutor(len(jobs)) as ex:
+        res = list(ex.map(lambda j: _jlc_query(j[0], page, size, j[1]), jobs))
+    total = res[0][0]
     db = parts_db()
-    out = []
-    for x in info.get("list") or []:
-        code = x.get("componentCode") or ""
-        prices = x.get("componentPrices") or []
-        out.append({
-            "lcsc": code, "mpn": x.get("componentModelEn") or x.get("erpComponentName") or "",
-            "brand": x.get("componentBrandEn") or "", "package": x.get("componentSpecificationEn") or "",
-            "desc": (x.get("describe") or "")[:240], "stock": x.get("stockCount") or 0,
-            "type": x.get("componentLibraryType") or "", "datasheet": x.get("dataManualUrl") or "",
-            "price": prices[0].get("productPrice") if prices else None,
-            "imported": db.get(code, {}).get("footprint"),
-        })
-    return {"total": info.get("total") or 0, "parts": out}
+    out, seen = [], set()
+    for (_, lst), (jq, _) in zip(res, jobs):
+        for x in lst:
+            code = x.get("componentCode") or ""
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            prices = x.get("componentPrices") or []
+            out.append({
+                "lcsc": code, "mpn": x.get("componentModelEn") or x.get("erpComponentName") or "",
+                "brand": x.get("componentBrandEn") or "", "package": x.get("componentSpecificationEn") or "",
+                "desc": (x.get("describe") or "")[:240], "stock": x.get("stockCount") or 0,
+                "type": x.get("componentLibraryType") or "", "datasheet": x.get("dataManualUrl") or "",
+                "price": prices[0].get("productPrice") if prices else None,
+                "imported": db.get(code, {}).get("footprint"), "exact": jq == q,
+            })
+    return {"total": total, "parts": out}
 
 
 def lcsc_import(lcsc):
