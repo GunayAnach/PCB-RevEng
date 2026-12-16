@@ -714,6 +714,7 @@ function showCanvasContextMenu(cx, cy, w){
       const nn = getNet(p.netId)?.name || "?";
       items.push({ label:"Clear net at selected", action:()=>clearNetScope(h, "one") });
       items.push({ label:"Clear whole net “"+nn+"”", action:()=>clearNetScope(h, "all") });
+      items.push({ label:"Split net “"+nn+"” by copper", action:()=>splitNetAction(p.netId) });
     }
     items.push({ label: p.nc ? "Unset no-connect" : "Mark no-connect (NC)", action:()=>{ pushUndo("pin NC"); p.nc=!p.nc; if(p.nc){ p.netId=null; releasePinWireNets(c.id, h.pinIdx); } pruneNets(); UI.refreshNets(); UI.refreshInspector(); requestRender(); } });
     // visual pad editor — drag handles to resize / move this pad (free & generated alike)
@@ -749,6 +750,7 @@ function showCanvasContextMenu(cx, cy, w){
       const nn = getNet(h.via.netId)?.name || "?";
       items.push({ label:"Clear net at selected", action:()=>clearNetScope(h, "one") });
       items.push({ label:"Clear whole net “"+nn+"”", action:()=>clearNetScope(h, "all") });
+      items.push({ label:"Split net “"+nn+"” by copper", action:()=>splitNetAction(h.via.netId) });
     }
     items.push({ label:"Set blind/buried span…", action:()=>UI.openViaSpanEditor(h.via) });
     items.push({ label: h.via.kind==="pth" ? "Change to via" : "Change to PTH", action:()=>{ pushUndo("via type"); h.via.kind = h.via.kind==="pth"?"via":"pth"; UI.refreshInspector(); requestRender(); } });
@@ -760,6 +762,7 @@ function showCanvasContextMenu(cx, cy, w){
     items.push({ label:"Cut here", action:()=>{ setTool("cut"); cutDown(w,{}); } });
     items.push({ label:"Disconnect this trace", action:()=>disconnectTrace(h.trace, "one") });
     items.push({ label:"Disconnect all traces", action:()=>disconnectTrace(h.trace) });
+    if (h.trace.netId) items.push({ label:"Split net “"+(getNet(h.trace.netId)?.name||"?")+"” by copper", action:()=>splitNetAction(h.trace.netId) });
     items.push({ sep:true });
     items.push({ label:"Delete trace", danger:true, action:()=>deleteSelection() });
   } else if (h && h.type === "note"){

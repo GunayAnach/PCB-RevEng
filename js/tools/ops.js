@@ -142,6 +142,43 @@ function noteDown(w, e){
 }
 
 /* ---------------- shared ops ---------------- */
+/* Net names are claims; copper is the evidence. A merge (trace A→B, remembered via net,
+   rename onto an existing name) renames the WHOLE net everywhere, and deleting the bridge
+   later never undid it — so separate copper kept one name. These helpers re-split. */
+function isAutoNet(n){ return !!n && !n.protected && (n.auto || /^N\$\d+$/.test(n.name)); }
+function splitNetsAfterRemoval(netIds){
+  let made = 0; const named = [];
+  for (const id of new Set(netIds)){
+    const n = getNet(id); if (!n) continue;
+    if (isAutoNet(n)){ const k = splitNetByConnectivity(id); if (k > 1) made += k - 1; }
+    else if (netIslandCount(id) > 1) named.push(n.name);
+  }
+  if (made) UI.toast(`Copper is no longer connected — split into ${made} more net${made === 1 ? "" : "s"} (undo restores)`);
+  if (named.length) UI.toast(`“${named.join("”, “")}” is now in separate copper islands. Right-click it → Split net by copper if they aren't joined elsewhere.`, 9000);
+}
+function netIslandCount(netId){
+  // dry run on a throwaway copy of the nets/pins/vias/traces this net touches
+  const save = { comps: State.components.map(c => c.pins.map(p => p.netId)), vias: State.vias.map(v => v.netId),
+                 traces: State.traces.map(t => t.netId), nets: State.nets.slice(), wires: State.schWires.map(w => w.netId), id: State._id };
+  let k = 1;
+  try { k = splitNetByConnectivity(netId); }
+  finally {
+    State.components.forEach((c, i) => c.pins.forEach((p, j) => p.netId = save.comps[i][j]));
+    State.vias.forEach((v, i) => v.netId = save.vias[i]); State.traces.forEach((t, i) => t.netId = save.traces[i]);
+    State.schWires.forEach((w, i) => w.netId = save.wires[i]); State.nets = save.nets; State._id = save.id;
+  }
+  return k;
+}
+function splitNetAction(netId){
+  const n = getNet(netId); if (!n) return;
+  if (typeof mpDenied === "function" && mpDenied("editNets", "split net")) return;
+  pushUndo("split net " + n.name + " by copper");
+  const k = splitNetByConnectivity(netId);
+  if (k < 2){ cancelUndo(); UI.toast(`“${n.name}” is one connected piece of copper — nothing to split`); return; }
+  pruneNets(); UI.refreshNets(); UI.refreshInspector(); requestRender(); markDirty();
+  UI.toast(`“${n.name}” split into ${k} nets by copper; the biggest piece keeps the name (undoable)`);
+}
+
 function deleteSelection(){
   const sel = UI.sel;
   if (!sel){
@@ -153,8 +190,10 @@ function deleteSelection(){
     // Delete on a ctrl/shift multi-trace selection = the inspector's "Delete all"
     if (UI.traceSel.length){
       pushUndo("delete " + UI.traceSel.length + " traces");
+      const gone = UI.traceSel.map(t => t.netId);
       State.traces = State.traces.filter(t => !UI.traceSel.includes(t));
       UI.traceSel = [];
+      splitNetsAfterRemoval(gone);
       pruneNets();
       UI.select(null); UI.refreshNets(); requestRender();
     } else if (UI.pinSel.length){
@@ -199,6 +238,7 @@ function deleteSelection(){
   } else if (sel.type === "note"){
     State.notes = State.notes.filter(n => n !== sel.note);
   }
+  if (sel.type === "via" || sel.type === "trace") splitNetsAfterRemoval([(sel.via || sel.trace).netId]);
   pruneNets();
   UI.select(null);
   UI.refreshNets(); requestRender();
@@ -228,6 +268,7 @@ function deleteBoxSelection(){
   if (delTraces.size) State.traces = State.traces.filter(t => !delTraces.has(t));
   if (delNotes.size) State.notes = State.notes.filter(n => !delNotes.has(n));
   UI.boxSel = [];
+  splitNetsAfterRemoval([...delVias].map(v => v.netId).concat([...delTraces].map(t => t.netId)));
   pruneNets();
   UI.select(null);
   UI.refreshNets(); UI.refreshInspector(); requestRender();
