@@ -214,7 +214,7 @@ const HCPen = {
     const el = document.getElementById("pen-target");
     if (el){
       const n = netId != null && getNet(netId);
-      el.innerHTML = n ? 'Joining <b style="color:' + netColor(netId) + '">' + n.name.replace(/</g, "&lt;") + '</b> <a href="#" id="pen-target-chg">change</a>'
+      el.innerHTML = n ? 'Joining <b style="color:' + netColor(netId) + '">' + n.name.replace(/</g, "&lt;") + '</b> <a href="#" id="pen-target-chg" title="Pick another trace (or Shift+click one)">change</a>'
                        : '<span style="color:#ffb648">click a trace to join…</span>';
       const a = document.getElementById("pen-target-chg");
       if (a) a.addEventListener("click", ev => { ev.preventDefault(); HCPen.setTarget(null); HCPen.askTarget(); });
@@ -227,8 +227,27 @@ const HCPen = {
   },
   pickTarget(w){
     const side = UI.copperSide();
-    const hits = HCPen.contacts({ side, shapes: [["s", Math.max(8 / View.zoom, 2), [w]]] }).filter(h => h.netId != null && getNet(h.netId));
-    const h = hits.find(x => x.kind === "trace") || hits.find(x => x.kind === "plane") || hits[0];
+    // the copper NEAREST the click (anything containing the point = distance 0), not the
+    // first object in the list: a loose pick radius at low zoom reached a neighbour first
+    const hits = HCPen.contacts({ side, shapes: [["s", Math.max(8 / View.zoom, 2), [w]]] }).filter(h => h.netId != null && getNet(h.netId) && h.kind !== "plane");
+    // painted AND autofilled areas under the click (fills are left out of contact tests so
+    // they never short; for picking they count like any copper)
+    for (const o of HCPlane.planes(side)) if (getNet(o.netId) && HCPlane.coversPt(o, w.x, w.y, 0)) hits.push({ kind: "plane", obj: o, netId: o.netId });
+    const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+      return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
+    const dist = h => {
+      if (h.kind === "plane") return HCPlane.coversPt(h.obj, w.x, w.y, 0) ? 0 : 1e6;
+      if (h.kind === "via") return Math.max(0, Math.hypot(w.x - h.obj.x, w.y - h.obj.y) - (h.obj.r || State.viaR));
+      if (h.kind === "pin"){ if (HCPlane.rawPad({ side, shapes: [["s", 0, [w]]] }, h.comp, h.f)) return 0;
+        const q = pinWorldPos(h.comp, h.f); return Math.hypot(w.x - q.x, w.y - q.y); }
+      const pts = h.obj.points; let d = pts.length === 1 ? Math.hypot(w.x - pts[0].x, w.y - pts[0].y) : 1e9;
+      for (const [a, b] of HCPlane.segsOf(pts)) d = Math.min(d, segD(w, a, b));
+      return Math.max(0, d - (h.obj.width || 3) / 2);
+    };
+    // painted / filled copper and pads under the cursor win ties over traces running through them
+    const rank = { plane: 0, pin: 1, via: 2, trace: 3 };
+    hits.sort((a, b) => (dist(a) - dist(b)) || (rank[a.kind] - rank[b.kind]));
+    const h = hits[0];
     if (h){ HCPen.setTarget(h.netId); UI.toast("Pen joins " + getNet(h.netId).name + ": paint over its traces to merge them into the plane"); return; }
     const want = ((document.getElementById("pen-net") || {}).value || "").trim();
     if (want){ const n = findNetByName(want) || createNet(want); HCPen.setTarget(n.id); UI.toast("Pen joins " + n.name); return; }
@@ -301,7 +320,7 @@ const HCPen = {
     e.preventDefault(); e.stopImmediatePropagation();
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
-    if (!HCPen.erasing(e) && !HCPen.targetNet()){ HCPen.pickTarget(w); return; }
+    if (!HCPen.erasing(e) && (!HCPen.targetNet() || e.shiftKey)){ HCPen.pickTarget(w); return; }
     if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
     HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = HCPen.erasing(e);
     if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
