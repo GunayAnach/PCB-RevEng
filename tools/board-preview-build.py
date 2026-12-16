@@ -144,6 +144,146 @@ def add_planes(b, layers, planes):
             b.Add(z)
 
 
+_FP_INDEX = None
+_NAME_OK = re.compile(r'[A-Za-z0-9_.,+\-()\[\]x ]{1,160}')
+
+
+def resolve_model(library, cand):
+    """First usable footprint among the candidates ("Lib:Name", bare "Name", or the old
+    [lib, name] pair). Bare names (what the part picker stores) are looked up across
+    every library, so a picked C_0402_1005Metric still gets its 3D body."""
+    global _FP_INDEX
+    if not cand:
+        return None
+    if isinstance(cand, list) and len(cand) == 2 and ':' not in cand[0] + cand[1] and Path(library, cand[0] + '.pretty').is_dir():
+        cand = [cand[0] + ':' + cand[1]]
+    if isinstance(cand, str):
+        cand = [cand]
+    for c in cand:
+        if not isinstance(c, str):
+            continue
+        lib, _, name = c.rpartition(':')
+        if not _NAME_OK.fullmatch(name) or (lib and not _NAME_OK.fullmatch(lib)):
+            continue
+        if lib and Path(library, lib + '.pretty', name + '.kicad_mod').is_file():
+            return lib, name
+        if _FP_INDEX is None:
+            _FP_INDEX = {}
+            for f in sorted(Path(library).glob('*.pretty/*.kicad_mod')):
+                _FP_INDEX.setdefault(f.stem, f.parent.stem)
+        if name in _FP_INDEX:
+            return _FP_INDEX[name], name
+    return None
+
+
+def _norm(s):
+    # "2.0mm" / "2.00mm" / "2mm" all read the same; case-insensitive
+    return re.sub(r'(\d+(?:\.\d*[1-9])?)\.?0*(?=mm)', r'\1', s.lower())
+
+
+def _toks(s):
+    return set(t for t in re.split(r'[_\-:]+', _norm(s)) if t)
+
+
+def fuzzy_model(library, cand, nums):
+    """No exact library name (our generators only approximate KiCad's names, e.g.
+    QFN-32_P0.5mm vs QFN-32-1EP_5x5mm_P0.5mm_EP3.45x3.45mm): take the closest-named
+    footprint, preferring the same library, whose pad numbers cover ours."""
+    resolve_model(library, '\x00')                 # builds the index
+    want = [c for c in (cand if isinstance(cand, list) else [cand]) if isinstance(c, str) and c]
+    if not want:
+        return None
+    nums = {n for n in nums if n and n != 'MP'}
+    best = []
+    for c in want:
+        lib, _, name = c.rpartition(':')
+        wt, nl = _toks(name), _norm(lib)
+        for fn, fl in _FP_INDEX.items():
+            ft = _toks(fn)
+            inter = len(wt & ft)
+            if not inter:
+                continue
+            for w in wt - ft:                  # P10 ~ P10.16, D1.9 ~ D2.0: near numbers count most of a match
+                m = re.fullmatch(r'([a-z]+)(\d+(?:\.\d+)?)([a-z]*)', w)
+                if m and any((lambda q: q and q.group(1) == m.group(1) and q.group(3) == m.group(3) and abs(float(q.group(2)) - float(m.group(2))) <= 0.05 * max(1.0, float(m.group(2))))(re.fullmatch(r'([a-z]+)(\d+(?:\.\d+)?)([a-z]*)', f)) for f in ft - wt):
+                    inter += 0.8
+            if not inter:
+                continue
+            sc = inter / len(wt | ft) + (0.5 if nl and _norm(fl) == nl else 0) - 0.02 * ('thermalvias' in ft or 'handsolder' in ft)
+            best.append((sc, -len(fn), fl, fn))
+    best.sort(reverse=True)
+    for sc, _, fl, fn in best[:12]:
+        if sc < 0.45:
+            break
+        try:
+            fp = k.FootprintLoad(str(Path(library) / (fl + '.pretty')), fn)
+        except Exception:                      # noqa: BLE001
+            continue
+        if fp and nums <= {p.GetNumber() for p in fp.Pads()}:
+            return fl, fn
+    return None
+
+
+def fit_orientation(fp, pads, anchor, guess):
+    """Turn the library footprint so ITS pad numbers land on OUR pads (our footprint and
+    KiCad's may be drawn at different base angles, e.g. SOT-23 pins 1/2 down vs left),
+    then shift it onto them. Returns the pad error in mm."""
+    dst = defaultdict(list)
+    for num, x, y, *_ in pads:
+        dst[str(num)].append((x, y))
+
+    def err_at(deg):
+        fp.SetOrientationDegrees(deg)
+        src = defaultdict(list)
+        for pad in fp.Pads():
+            q = pad.GetPosition()
+            src[pad.GetNumber()].append((k.ToMM(q.x), k.ToMM(q.y)))
+        keys = [n for n in src if n in dst and n not in ('', 'MP')] or [n for n in src if n in dst]
+        if not keys:
+            return 0.0, 0.0, 0.0
+        av = lambda v: (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v))
+        S = [av(src[n]) for n in keys]
+        D = [av(dst[n]) for n in keys]
+        dx = sum(d[0] - s[0] for s, d in zip(S, D)) / len(keys)
+        dy = sum(d[1] - s[1] for s, d in zip(S, D)) / len(keys)
+        e = sum(math.hypot(s[0] + dx - d[0], s[1] + dy - d[1]) for s, d in zip(S, D)) / len(keys)
+        return e, dx, dy
+
+    best = None
+    for deg in [guess + 90 * i for i in range(4)] + [guess + 45 + 90 * i for i in range(4)]:
+        e, dx, dy = err_at(deg)
+        if best is None or e < best[0] - 1e-6:
+            best = (e, deg, dx, dy)
+    # refine around the best quarter turn (hand-placed parts are rarely exactly square)
+    lo = best[1]
+    for step in (10, 3, 1, 0.3):
+        for deg in (lo - step, lo + step):
+            e, dx, dy = err_at(deg)
+            if e < best[0] - 1e-6:
+                best = (e, deg, dx, dy)
+        lo = best[1]
+    e, deg, dx, dy = best
+    fp.SetOrientationDegrees(deg)
+    fp.Move(k.VECTOR2I(int(round(k.FromMM(dx))), int(round(k.FromMM(dy)))))
+    return e
+
+
+def fill_zones(b):
+    """Let KiCad's own zone filler pour the painted planes: other nets' tracks, pads and
+    vias get the zone clearance cut out (no shorts in DRC / 3D), same-net copper connects."""
+    zones = [z for z in b.Zones() if z.GetZoneName().startswith('pen ')]
+    if not zones:
+        return
+    for z in zones:
+        if hasattr(z, 'SetIslandRemovalMode'):
+            z.SetIslandRemovalMode(k.ISLAND_REMOVAL_MODE_NEVER)
+    try:
+        b.BuildConnectivity()
+        k.ZONE_FILLER(b).Fill(b.Zones())
+    except Exception as e:                     # noqa: BLE001  (keep the unclipped pre-fill)
+        print(f'zone fill failed: {e}', file=sys.stderr)
+
+
 def main():
     src, dest, library = sys.argv[1:]
     d = json.loads(Path(src).read_text())
@@ -199,32 +339,21 @@ def main():
         anchor = pt(c['x'], c['y'])
         angle = float(c['angle'])
         ref = c['ref']
-        model = c.get('model')
-        if model and not (isinstance(model, list) and len(model) == 2 and all(isinstance(x, str) and re.fullmatch(r'[A-Za-z0-9_.,+\-()\[\]x ]{1,160}', x) for x in model)):
-            model = None
-        if model and not Path(library, model[0] + '.pretty', model[1] + '.kicad_mod').is_file():
-            model = None
+        model = resolve_model(library, c.get('model')) or fuzzy_model(library, c.get('model'), [str(q[0]) for q in c['pads']])
+        if model:
+            print(f'model {ref}: {model[0]}:{model[1]}', file=sys.stderr)
         if model:
             lib, name = model
             fp = k.FootprintLoad(str(Path(library) / (lib + '.pretty')), name)
-            # Keep the library model and silkscreen, but align its pad centroid to our
-            # editable footprint (library origins often sit on pin 1, not the centre).
+            # Keep the library body / 3D model / silkscreen, but turn and shift it so its
+            # numbered pads sit on our (as-traced) pads.
             b.Add(fp)
             fp.SetPosition(anchor)
             if back:
                 fp.Flip(anchor, k.FLIP_DIRECTION_LEFT_RIGHT)
-            fp.SetOrientationDegrees(-angle)
-            src_pads, dst_pads = defaultdict(list), defaultdict(list)
-            for pad in fp.Pads():
-                src_pads[pad.GetNumber()].append(pad.GetPosition())
-            for num, x, y, *_ in c['pads']:
-                dst_pads[num].append(pt(x,y))
-            keys = src_pads.keys() & dst_pads.keys()
-            if keys:
-                def avg(v, axis):
-                    return sum(getattr(q, axis) for q in v) / len(v)
-                dx,dy = (round(sum(avg(dst_pads[n], axis)-avg(src_pads[n], axis) for n in keys)/len(keys)) for axis in ('x','y'))
-                fp.Move(k.VECTOR2I(dx,dy))
+            fit_err = fit_orientation(fp, c['pads'], anchor, -angle)
+            if fit_err > 0.6:
+                print(f'warn {ref}: {lib}:{name} pads off by {fit_err:.2f} mm', file=sys.stderr)
             for pad in list(fp.Pads()):
                 fp.Remove(pad)
         else:
@@ -268,6 +397,7 @@ def main():
                 pad.SetLayerSet(pad_layers)
             fp.Add(pad)
             set_net(pad, b, rest[0] if rest else '')
+    fill_zones(b)
     if not b.Save(dest):
         raise RuntimeError('Failed to save render board')
     add_stackup(dest, mask, silk)

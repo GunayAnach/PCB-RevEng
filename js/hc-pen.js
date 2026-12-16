@@ -49,13 +49,31 @@ const HCPlane = {
     }
     return false;
   },
-  touchTrace(pl, t){
+  /* A plane keeps clearance from OTHER nets' copper that only its brush edge reaches
+     (like a KiCad zone flowing around it); it only shorts to foreign copper that its
+     centre line (or a filled polygon) actually crosses. Same-net / netless copper
+     connects anywhere the paint touches it. */
+  foreign(pl, netId){ return pl.netId != null && netId != null && netId !== pl.netId; },
+  core(pl){
+    const sig = pl.shapes.length; if (pl._core && pl._coreSig === sig && pl._coreOf === pl.shapes) return pl._core;
+    const c = { side: pl.side, netId: pl.netId, shapes: pl.shapes.filter(s => s[0] === "s" || s[0] === "p").map(s => s[0] === "s" ? ["s", 0, s[2]] : s) };
+    Object.defineProperty(pl, "_core", { value: c, writable: true, configurable: true, enumerable: false });
+    Object.defineProperty(pl, "_coreSig", { value: sig, writable: true, configurable: true, enumerable: false });
+    Object.defineProperty(pl, "_coreOf", { value: pl.shapes, writable: true, configurable: true, enumerable: false });
+    return c;
+  },
+  touchTrace(pl, t){ return HCPlane.rawTrace(HCPlane.foreign(pl, t.netId) ? HCPlane.core(pl) : pl, t); },
+  touchVia(pl, v){ return HCPlane.rawVia(HCPlane.foreign(pl, v.netId) ? HCPlane.core(pl) : pl, v); },
+  touchPad(pl, c, f){ const i = compFootprint(c).pins.indexOf(f), p = i >= 0 ? c.pins[i] : null;
+    return HCPlane.rawPad(HCPlane.foreign(pl, p && p.netId) ? HCPlane.core(pl) : pl, c, f); },
+  touchPlane(a, b){ return HCPlane.foreign(a, b.netId) ? HCPlane.rawPlane(HCPlane.core(a), HCPlane.core(b)) : HCPlane.rawPlane(a, b); },
+  rawTrace(pl, t){
     if (t.side !== pl.side || !t.points.length) return false;
     if (t.mod) return traceContactPts(t).some(q => HCPlane.coversPt(pl, q.x, q.y, (t.width || 3) / 2));
     return HCPlane.segsOf(t.points).some(([a, b]) => HCPlane.touchesSeg(pl, a, b, (t.width || 3) / 2));
   },
-  touchVia(pl, v){ return viaOnSide(v, pl.side) && HCPlane.coversPt(pl, v.x, v.y, v.r || State.viaR); },
-  touchPad(pl, c, f){
+  rawVia(pl, v){ return viaOnSide(v, pl.side) && HCPlane.coversPt(pl, v.x, v.y, v.r || State.viaR); },
+  rawPad(pl, c, f){
     const tht = f.shape === "circle" && f.tht !== false; if (!tht && c.side !== pl.side) return false;
     const q = pinWorldPos(c, f); if (HCPlane.coversPt(pl, q.x, q.y, 0)) return true;
     for (const sh of pl.shapes){
@@ -64,14 +82,50 @@ const HCPlane = {
     }
     return false;
   },
-  touchPlane(a, b){
-    if (a === b || a.side !== b.side) return false;
+  rawPlane(a, b){
+    if (a === b || a.side !== b.side || !a.shapes.length || !b.shapes.length) return false;
     for (const sh of b.shapes){
       if (sh[0] === "s" && HCPlane.segsOf(sh[2]).some(([p, q]) => HCPlane.touchesSeg(a, p, q, sh[1] / 2))) return true;
       if (sh[0] === "p" && (HCPlane.segsOf(sh[1], true).some(([p, q]) => HCPlane.touchesSeg(a, p, q, 0)) ||
                             a.shapes.some(s2 => s2[0] !== "e" && s2[0] !== "x" && HCPlane.inPoly(sh[1], ...(q => [q.x, q.y])((s2[0] === "s" ? s2[2] : s2[1])[0]))))) return true;
     }
     return false;
+  },
+
+  clearance(){ return 0.2 * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
+  bbox(pl){
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const sh of pl.shapes){ if (sh[0] === "e" || sh[0] === "x") continue;
+      const pts = sh[0] === "s" ? sh[2] : sh[1], r = sh[0] === "s" ? sh[1] / 2 : 0;
+      for (const q of pts){ x0 = Math.min(x0, q.x - r); y0 = Math.min(y0, q.y - r); x1 = Math.max(x1, q.x + r); y1 = Math.max(y1, q.y + r); } }
+    return { x0, y0, x1, y1 };
+  },
+  /* cut other nets' copper (plus clearance) out of the painted area, as a zone fill does */
+  clearOthers(b, pl){
+    if (pl.netId == null) return;
+    const cl = HCPlane.clearance(), bb = HCPlane.bbox(pl), m = cl + 40;
+    const near = (x, y, r) => x + r > bb.x0 - m && x - r < bb.x1 + m && y + r > bb.y0 - m && y - r < bb.y1 + m;
+    b.globalCompositeOperation = "destination-out"; b.fillStyle = b.strokeStyle = "#000"; b.lineCap = "round"; b.lineJoin = "round";
+    for (const t of State.traces){
+      if (t.side !== pl.side || t.netId == null || t.netId === pl.netId || t.points.length < 2 || !t.points.some(q => near(q.x, q.y, t.width || 3))) continue;
+      b.lineWidth = (t.width || 3) + 2 * cl; b.beginPath(); b.moveTo(t.points[0].x, t.points[0].y); for (const q of t.points.slice(1)) b.lineTo(q.x, q.y); b.stroke();
+    }
+    for (const v of State.vias){
+      if (v.netId == null || v.netId === pl.netId || !viaOnSide(v, pl.side) || !near(v.x, v.y, v.r || State.viaR)) continue;
+      b.beginPath(); b.arc(v.x, v.y, (v.r || State.viaR) + cl, 0, Math.PI * 2); b.fill();
+    }
+    const k = State.pxPerMm > 0 ? State.pxPerMm : 10;
+    for (const c of State.components){
+      const fp = compFootprint(c), s = c.scale || 1;
+      c.pins.forEach((p, i) => { const f = fp.pins[i]; if (!f || p.netId == null || p.netId === pl.netId) return;
+        const tht = f.shape === "circle" && f.tht !== false; if (!tht && c.side !== pl.side) return;
+        const q = pinWorldPos(c, f), w = f.w * s * k, h = f.h * s * k; if (!near(q.x, q.y, Math.max(w, h))) return;
+        b.save(); b.translate(q.x, q.y); b.rotate((c.rot || 0) * Math.PI / 180);
+        if (f.shape === "circle"){ b.beginPath(); b.arc(0, 0, Math.max(w, h) / 2 + cl, 0, Math.PI * 2); b.fill(); }
+        else { const r = f.shape === "oval" ? Math.min(w, h) / 2 + cl : cl; b.beginPath();
+          if (b.roundRect) b.roundRect(-w / 2 - cl, -h / 2 - cl, w + 2 * cl, h + 2 * cl, r); else b.rect(-w / 2 - cl, -h / 2 - cl, w + 2 * cl, h + 2 * cl); b.fill(); }
+        b.restore(); });
+    }
   },
 
   /* ---------- drawing: one solid area per plane, under the traces ---------- */
@@ -94,6 +148,7 @@ const HCPlane = {
         if (sh[0] === "s" || sh[0] === "e"){ if (pts.length === 1) b.lineTo(pts[0].x + 0.01, pts[0].y); b.lineWidth = sh[1]; b.stroke(); }
         else { b.closePath(); b.fill(); }
       }
+      HCPlane.clearOthers(b, pl);
       b.globalCompositeOperation = "source-over";
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = (pl.side === aSide ? 0.82 : 0.22) * (typeof xrayDim === "function" ? xrayDim(pl.side) : 1);
@@ -133,6 +188,46 @@ const HCPen = {
     return out;
   },
   netsOf(list){ return [...new Set(list.map(h => h.netId).filter(id => id != null && getNet(id)))]; },
+  hitTouches(pl, h){
+    return h.kind === "trace" ? HCPlane.rawTrace(pl, h.obj) : h.kind === "via" ? HCPlane.rawVia(pl, h.obj)
+         : h.kind === "pin" ? HCPlane.rawPad(pl, h.comp, h.f) : HCPlane.rawPlane(h.obj, pl);
+  },
+  /* What a shape would do: its net is the copper it reaches FIRST (where the stroke starts,
+     or the polygon's first corner), so painting over a trace continues that trace. Other
+     nets' copper that only the brush edge reaches is kept clear (as a zone does); copper of
+     another net that the centre line / filled polygon crosses is a short → clash. */
+  evaluate(shape){
+    const side = HCPen.side, hits = HCPen.contacts({ side, shapes: [shape] }), netted = hits.filter(h => h.netId != null && getNet(h.netId));
+    let primary = null;
+    if (netted.length){
+      const along = shape[0] === "s" ? shape[2] : shape[1], r = shape[0] === "s" ? shape[1] / 2 : 0;
+      const step = Math.max(1, r / 2);
+      outer: for (let i = 0; i < along.length; i++){
+        const a = along[i], b = along[Math.min(i + 1, along.length - 1)], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+        for (let j = 0; j < n; j++){
+          const q = { x: a.x + (b.x - a.x) * j / n, y: a.y + (b.y - a.y) * j / n }, dot = { side, shapes: [["s", Math.max(2 * r, 1), [q]]] };
+          // the centre line decides first; the brush edge only when nothing is under the centre
+          const under = netted.find(h => HCPen.hitTouches({ side, shapes: [["s", 0, [q]]] }, h)) || netted.find(h => HCPen.hitTouches(dot, h));
+          if (under){ primary = under.netId; break outer; }
+        }
+      }
+      if (primary == null) primary = netted[0].netId;
+    }
+    const core = shape[0] === "s" ? { side, shapes: [["s", 0, shape[2]]] } : { side, shapes: [shape] };
+    const clash = netted.filter(h => h.netId !== primary && HCPen.hitTouches(core, h));
+    return { hits, primary, clash, cleared: netted.filter(h => h.netId !== primary && !clash.includes(h)).length };
+  },
+  liveEval(shape){
+    // throttled, but the LAST shape is always evaluated (trailing call), so the warning
+    // matches where the cursor stopped
+    const now = performance.now(); HCPen._livePending = shape;
+    if (HCPen._liveT && now - HCPen._liveT < 60){
+      if (!HCPen._liveTimer) HCPen._liveTimer = setTimeout(() => { HCPen._liveTimer = null; HCPen._liveT = 0;
+        if ((HCPen.pts || HCPen.poly) && HCPen._livePending) HCPen.liveEval(HCPen._livePending); requestRender(); }, 70);
+      return;
+    }
+    HCPen._liveT = now; HCPen.live = HCPen.evaluate(shape); HCPen._livePending = null;
+  },
 
   /* ---------- pointer ---------- */
   world(e){ const pt = canvasPoint(e); updatePane(pt); return screenToWorld(pt.x, pt.y); },
@@ -142,7 +237,8 @@ const HCPen = {
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
     if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, e.altKey); return; }
-    HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.hits = null; HCPen.erase = !!e.altKey;
+    HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = !!e.altKey;
+    if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
     try { View.canvas.setPointerCapture(e.pointerId); } catch(_){}
     requestRender();
   },
@@ -153,22 +249,26 @@ const HCPen = {
       e.stopImmediatePropagation();
       const last = HCPen.pts[HCPen.pts.length - 1];
       if (Math.hypot(w.x - last.x, w.y - last.y) >= Math.max(HCPen.wpx() / 6, 1.5 / View.zoom)) HCPen.pts.push(w);
-      if (!HCPen.erase && HCPen.pts.length % 4 === 0) HCPen.hits = HCPen.netsOf(HCPen.contacts(HCPen.probe(["s", HCPen.wpx(), HCPen.pts])));
+      if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
+    } else if (HCPen.poly && !HCPen.poly.erase){
+      const pts = HCPen.insertPt(HCPen.poly.pts, w);
+      HCPen.liveEval(pts.length >= 3 ? ["p", pts] : ["s", HCPen.wpx(), pts]);
     }
     requestRender();
   },
   up(e){
     if (!HCPen.pts) return;
     e.stopImmediatePropagation();
-    const pts = HCPen.simplify(HCPen.pts, HCPen.wpx() * 0.12); HCPen.pts = null; HCPen.hits = null;
+    const pts = HCPen.simplify(HCPen.pts, HCPen.wpx() * 0.12); HCPen.pts = null; HCPen.live = null;
     if (HCPen.erase) HCPen.eraseShape(["e", HCPen.wpx(), pts]); else HCPen.commit(["s", HCPen.wpx(), pts]);
     requestRender();
   },
 
   /* Ctrl/⌘ polygon: grow outward from the nearest edge, or notch inward when clicked inside */
   polyClick(w, erase){
-    if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase }; }
+    if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase }; HCPen.live = null; }
     else HCPen.poly.pts = HCPen.insertPt(HCPen.poly.pts, w);
+    if (!HCPen.poly.erase){ const p = HCPen.poly.pts; HCPen._liveT = 0; HCPen.liveEval(p.length >= 3 ? ["p", p] : ["s", HCPen.wpx(), p]); }
     UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl/⌘ held and click to add; inside = cut in · release Ctrl/⌘ to fill · Esc cancels");
     requestRender();
   },
@@ -179,7 +279,7 @@ const HCPen = {
     const out = pts.slice(); out.splice(best + 1, 0, w); return out;
   },
   polyDone(){
-    const P = HCPen.poly; HCPen.poly = null; if (!P) return;
+    const P = HCPen.poly; HCPen.poly = null; HCPen.live = null; if (!P) return;
     const pts = P.pts.map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
     if (pts.length >= 3){ if (P.erase) HCPen.eraseShape(["x", pts]); else HCPen.commit(["p", pts]); }
     else if (pts.length === 2 && !P.erase) HCPen.commit(["s", HCPen.wpx(), pts]);       // two clicks = a line
@@ -201,16 +301,18 @@ const HCPen = {
     return out.map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
   },
   commit(shape){
-    const hits = HCPen.contacts(HCPen.probe(shape)), nets = HCPen.netsOf(hits);
-    if (nets.length > 1){
-      HCPen.flash = { items: hits.filter(h => h.netId != null), until: Date.now() + 2500, shape };
+    const ev = HCPen.evaluate(shape), hits = ev.hits;
+    if (ev.clash.length){
+      HCPen.flash = { items: ev.clash, until: Date.now() + 2500, shape };
       setTimeout(requestRender, 2600);
-      (UI.warn || UI.toast)("Not painted: this would short " + nets.map(id => getNet(id).name).join(" and ") +
-        ". The clashing copper is flashing red. Paint around it, use a smaller pen ( [ ), or Alt-drag to erase.");
+      const what = h => h.kind === "pin" ? h.comp.ref + "." + h.obj.num : h.kind + " " + (h.obj.id != null ? "#" + h.obj.id : "");
+      (UI.warn || UI.toast)("Not painted: this " + (shape[0] === "p" ? "area" : "stroke") + " belongs to " + getNet(ev.primary).name + " but crosses " +
+        [...new Set(ev.clash.map(h => getNet(h.netId).name + " (" + what(h) + ")"))].slice(0, 4).join(", ") +
+        ". The crossed copper is flashing red: go around it, use a smaller pen ( [ ), or Alt-drag to erase.");
       return;
     }
     pushUndo(shape[0] === "p" ? "pen polygon" : "pen stroke");
-    let netId = nets[0];
+    let netId = ev.primary;
     if (netId == null){
       const want = ((document.getElementById("pen-net") || {}).value || "").trim();
       netId = (want ? (findNetByName(want) || createNet(want)) : createNet()).id;
@@ -225,14 +327,15 @@ const HCPen = {
     for (const h of hits){
       if (h.kind === "plane") continue;
       if (h.netId == null){ h.obj.netId = netId; adopted++; }
-      if (h.kind === "trace" && !h.obj.mod && h.obj.side === pl.side && covered(h.obj)){
+      if (h.kind === "trace" && h.obj.netId === netId && !h.obj.mod && h.obj.side === pl.side && covered(h.obj)){
         const i = State.traces.indexOf(h.obj);
         if (i >= 0){ pl.shapes.splice(pl.shapes.length - 1, 0, ["s", h.obj.width || State.traceW, h.obj.points.map(q => ({ x: q.x, y: q.y }))]); State.traces.splice(i, 1); absorbed++; }
       }
     }
     HCPen.after();
     UI.setHint("Pen: " + (getNet(netId) || {}).name + " plane on " + pl.side + (absorbed ? " · absorbed " + absorbed + " trace(s) into it" : "") +
-      (adopted ? " · " + adopted + " netless item(s) joined" : "") + (nets.length ? "" : " · touched no copper, so it has its own net") + " · Ctrl+Z undoes it");
+      (adopted ? " · " + adopted + " netless item(s) joined" : "") + (ev.cleared ? " · kept clear of " + ev.cleared + " nearby item(s) of other nets" : "") +
+      (ev.primary != null ? "" : " · touched no copper, so it has its own net") + " · Ctrl+Z undoes it");
   },
   eraseShape(shape){
     const probe = { side: HCPen.side, shapes: [shape[0] === "e" ? ["s", shape[1], shape[2]] : ["p", shape[1]]] };
@@ -258,29 +361,36 @@ const HCPen = {
     const polyOf = (pts, col, a) => { ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const q of pts.slice(1)) ctx.lineTo(q.x, q.y); ctx.closePath(); ctx.fill(); };
     ctx.save();
     ctx.translate(View.panX + (View._paneDX || 0), View.panY); ctx.scale(z * fx, z);
+    const L = HCPen.live, bad = !!(L && L.clash.length), blink = Math.floor(Date.now() / 250) % 2 === 0;
+    const liveCol = bad ? "#ff3b3b" : L && L.primary != null ? netColor(L.primary) : "#e8e8e8";
     if (HCPen.pts){
-      const n = HCPen.hits || [];
-      const col = HCPen.erase ? "#000" : n.length > 1 ? "#ff3b3b" : n.length === 1 ? netColor(n[0]) : "#e8e8e8";
-      strokeOf(HCPen.pts, HCPen.wpx(), col, HCPen.erase ? 0.55 : 0.6);
+      strokeOf(HCPen.pts, HCPen.wpx(), HCPen.erase ? "#000" : liveCol, HCPen.erase ? 0.55 : bad ? (blink ? 0.7 : 0.35) : 0.6);
     }
     if (HCPen.poly){
       const P = HCPen.poly, pts = HCPen.cursor ? HCPen.insertPt(P.pts, HCPen.cursor) : P.pts;
-      if (pts.length >= 3) polyOf(pts, P.erase ? "#000" : "#e8e8e8", P.erase ? 0.5 : 0.35);
-      if (pts.length === 2) strokeOf(pts, HCPen.wpx(), "#e8e8e8", 0.35);
+      if (pts.length >= 3) polyOf(pts, P.erase ? "#000" : liveCol, P.erase ? 0.5 : bad ? (blink ? 0.55 : 0.25) : 0.4);
+      if (pts.length === 2) strokeOf(pts, HCPen.wpx(), liveCol, 0.4);
       ctx.globalAlpha = 1; ctx.strokeStyle = P.erase ? "#ff9b9b" : "#fff"; ctx.lineWidth = 1.5 / z; ctx.setLineDash([5 / z, 4 / z]);
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const q of pts.slice(1)) ctx.lineTo(q.x, q.y); if (pts.length >= 3) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = "#fff"; for (const q of P.pts){ ctx.beginPath(); ctx.arc(q.x, q.y, 3 / z, 0, Math.PI * 2); ctx.fill(); }
     }
+    const blinkItems = (items, on) => {
+      ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 3 / z; ctx.globalAlpha = on ? 1 : 0.4;
+      for (const h of items){
+        if (h.kind === "trace") strokeOf(h.obj.points, (h.obj.width || 3) + 4 / z, "#ff3b3b", on ? 0.7 : 0.25);
+        else if (h.kind === "via"){ ctx.beginPath(); ctx.arc(h.obj.x, h.obj.y, (h.obj.r || State.viaR) + 3 / z, 0, Math.PI * 2); ctx.stroke(); }
+        else if (h.kind === "pin"){ const q = pinWorldPos(h.comp, h.f); ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(h.f.w, h.f.h) * State.pxPerMm / 2 + 3 / z, 0, Math.PI * 2); ctx.stroke(); }
+        else if (h.kind === "plane"){ ctx.globalAlpha = on ? 0.5 : 0.2; for (const sh of h.obj.shapes) if (sh[0] === "s") strokeOf(sh[2], sh[1], "#ff3b3b", on ? 0.5 : 0.2); else if (sh[0] === "p") polyOf(sh[1], "#ff3b3b", on ? 0.5 : 0.2); }
+        ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 3 / z; ctx.globalAlpha = on ? 1 : 0.4;
+      }
+    };
+    // live: what the stroke / polygon being drawn would cross, blinking while you draw
+    if (bad && (HCPen.pts || HCPen.poly)){ blinkItems(L.clash, blink); requestRender(); }
     const f = HCPen.flash;
     if (f && Date.now() < f.until){
       const on = Math.floor(Date.now() / 250) % 2 === 0;
       if (f.shape[0] === "p") polyOf(f.shape[1], "#ff3b3b", on ? 0.45 : 0.15); else strokeOf(f.shape[2], f.shape[1], "#ff3b3b", on ? 0.45 : 0.15);
-      ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 3 / z; ctx.globalAlpha = on ? 1 : 0.4;
-      for (const h of f.items){
-        if (h.kind === "trace") strokeOf(h.obj.points, (h.obj.width || 3) + 4 / z, "#ff3b3b", on ? 0.7 : 0.25);
-        else if (h.kind === "via"){ ctx.beginPath(); ctx.arc(h.obj.x, h.obj.y, (h.obj.r || State.viaR) + 3 / z, 0, Math.PI * 2); ctx.stroke(); }
-        else if (h.kind === "pin"){ const q = pinWorldPos(h.comp, h.f); ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(h.f.w, h.f.h) * State.pxPerMm / 2 + 3 / z, 0, Math.PI * 2); ctx.stroke(); }
-      }
+      blinkItems(f.items, on);
       requestRender();
     }
     if (HCPen.active() && HCPen.cursor && !HCPen.pts && !HCPen.poly){

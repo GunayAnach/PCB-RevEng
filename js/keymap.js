@@ -14,6 +14,7 @@ const KeyActions = [
   { id:"tool.trace",     label:"Trace tool",                    def:"W",      btn:"#toolbar .tool[data-tool='trace']",     run:()=>setTool("trace") },
   { id:"tool.via",       label:"Via tool (press again = pick/clear net under cursor)", def:"V", btn:"#toolbar .tool[data-tool='via']", run:()=>{ if (Tools.name === "via") viaNetPick(); else setTool("via"); } },
   { id:"tool.cut",       label:"Cut trace tool",                def:"K",      btn:"#toolbar .tool[data-tool='cut']",       run:()=>setTool("cut") },
+  { id:"tool.pen",       label:"Copper pen (paint planes / Ctrl-click polygons)", def:"P", btn:"#toolbar .tool[data-tool='pen']", run:()=>setTool("pen") },
   { id:"tool.note",      label:"Sticky-note tool",              def:"",       btn:"#toolbar .tool[data-tool='note']",      run:()=>setTool("note") },
   // the align tool has NO toolbar button (it is the drag-the-image mode the 4-point Align
   // and Deskew wizards also run in), so its key is the only way in — keep it bound, and

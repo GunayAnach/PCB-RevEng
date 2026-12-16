@@ -43,7 +43,7 @@
       <button class="tool" data-tool="trace"     title="Draw trace / connect pins  [W]">&#8767;<span>Trace</span></button>
       <button class="tool" data-tool="via"       title="Place via  [V]">&#9673;<span>Via</span></button>
       <button class="tool" data-tool="cut"       title="Cut trace into two nets  [K]">&#9986;<span>Cut</span></button>
-      <button class="tool" data-tool="pen"       title="Copper pen: paint copper that should stay, like an etch-resist marker. What you paint is a PLANE (one merged copper area per net and side), not traces: it takes the net of the pad / via / trace it lands on, and a same-net trace it fully covers is absorbed into it. Drag = paint · Ctrl/⌘ + clicks = filled polygon (2 clicks a line, 3 a triangle, more grow it; a click inside cuts that space out; release Ctrl/⌘ to fill) · Alt-drag = erase (Ctrl/⌘+Alt clicks = erase polygon) · [ / ] size. Touching two different nets is refused and the clash flashes red. Ctrl+Z undoes one stroke. In KiCad each plane is a filled copper zone of its net (ground / power / antenna plane)">&#128397;<span>Pen</span></button>
+      <button class="tool" data-tool="pen"       title="Copper pen (P): paint copper that should stay, like an etch-resist marker. What you paint is a PLANE (one merged copper area per net and side), not traces: it takes the net of the copper the stroke STARTS on (so painting over a trace continues that trace), and a same-net trace it fully covers is absorbed into it. Other nets' copper that only the brush edge reaches is kept clear (like a KiCad zone); copper of another net that the stroke's centre line or a polygon crosses blinks red while you draw and is refused. Drag = paint · Ctrl/⌘ + clicks = filled polygon (2 clicks a line, 3 a triangle, more grow it; a click inside cuts that space out; release Ctrl/⌘ to fill) · Alt-drag = erase (Ctrl/⌘+Alt clicks = erase polygon) · [ / ] size. Touching two different nets is refused and the clash flashes red. Ctrl+Z undoes one stroke. In KiCad each plane is a filled copper zone of its net (ground / power / antenna plane)">&#128397;<span>Pen</span></button>
       <span id="pen-bar" hidden title="Copper pen settings">
         <label class="tb-label" for="pen-size" title="Pen width in mm — also [ / ] while painting">Size</label>
         <input type="range" id="pen-size" min="0.1" max="6" step="0.05" value="1" title="Pen width in mm — also [ / ] while painting">
@@ -1075,7 +1075,7 @@
 <script src="js/tools/ops.js?v=129-hc1swz"></script>
 <script src="js/align.js?v=65"></script>
 <script src="js/alignobj.js?v=2"></script>
-<script src="js/keymap.js?v=71b"></script>
+<script src="js/keymap.js?v=71bc"></script>
 <script src="js/resolver.js?v=49"></script>
 <script src="js/netlist.js?v=98-hc6"></script>
 <script src="js/eagle.js?v=4"></script>
@@ -1104,11 +1104,11 @@
 <script src="js/multiplayer.js?v=18-b2-px"></script>
 <script src="js/tour.js?v=2"></script>
 <script src="js/hc-canvas-input.js?v=1"></script>
-<script src="js/hc-3d.js?v=3z"></script>
+<script src="js/hc-3d.js?v=3zcd"></script>
 <style>#pen-bar{display:inline-flex;align-items:center;gap:4px;margin-left:4px}#pen-bar[hidden]{display:none}#pen-size{width:90px}#pen-net{width:6em}
 #status-silk{display:inline-flex;align-items:center;gap:4px;margin-left:8px;pointer-events:auto;flex-shrink:0}
 #status-silk label{display:flex;align-items:center;gap:3px;cursor:pointer}#silk-size{width:3.6em}</style>
-<script src="js/hc-pen.js?v=1zb"></script>
+<script src="js/hc-pen.js?v=1zbcd"></script>
 <script src="js/hc-silk.js?v=2"></script>
 <script src="js/hc-tips.js?v=1b"></script>
 <script type="module" src="js/hc-3d-view.js?v=8"></script>

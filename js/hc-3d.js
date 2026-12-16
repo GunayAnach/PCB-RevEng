@@ -50,8 +50,16 @@ const HC3D = {
       .map(q => [q.side, HCBoard.flatten(q, 12).map(P)]);
     const components = State.components.filter(c => c.side === "front" || c.side === "back").map(c => {
       const fp = compFootprint(c), s = c.scale || 1;
-      const name = c.kicad || fp.kicad || "";
-      const model = /^[^:]+:[^:]+$/.test(name) ? name.split(":") : null;
+      // footprint candidates, best first; the KiCad service takes the first that exists and
+      // otherwise the closest-named library footprint whose pads match (picker names are bare)
+      const model = [];
+      const lib = String(fp.kicad || ""), mR = /^Resistor_SMD:R_(\w+?_\d+Metric)$/.exec(lib), pre = String(c.ref || "").replace(/\d+$/, "").toUpperCase();
+      if (c.kicad && c.kicad.length > 3 && c.kicad !== lib) model.push(c.kicad);      // picked by hand
+      if (mR){       // a 2-pad chip: use the body its reference says (capacitor, LED, diode, inductor)
+        const kind = { C: "Capacitor_SMD:C_", LED: "LED_SMD:LED_", D: "Diode_SMD:D_", L: "Inductor_SMD:L_", FB: "Inductor_SMD:L_" }[pre];
+        if (kind) model.push(kind + mR[1]);
+      }
+      if (lib) model.push(lib);
       return {
         ref: c.ref, value: c.value || "", side: c.side, x: mm(c.x), y: mm(c.y), angle: c.rot || 0,
         dnp: !!c.dnp, model, silk: typeof HCSilk !== "undefined" ? HCSilk.exportOf(c) : null,
