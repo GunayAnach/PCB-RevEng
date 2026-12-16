@@ -84,7 +84,7 @@ const HCTips = {
         const lab = el.closest("label"); if (lab && !lab.dataset.hcTip){ lab.title = tip; lab.dataset.hcTip = "1"; } }
     }
     const views = { iso: "Iso: three-quarter view from the top front.", top: "Top: straight down, as in the Board view.",
-                    bottom: "Bottom: straight up from under the board.", isoBack: "Iso back: three-quarter view of the underside." };
+                    bottom: "Bottom: the board turned over (like picking it up and flipping it), seen from straight above, so back-side parts stand up towards you.", isoBack: "Iso back: the board turned over and seen at three-quarter view: back-side parts such as SW3 point up. Iso / Top turn it back." };
     document.querySelectorAll("[data-3d-view]").forEach(b => { if (!b.title) b.title = views[b.dataset["3dView"]] || ""; });
     // controls without a tip borrow it from their label (and labels from their control)
     document.querySelectorAll("input, select, button, textarea").forEach(el => {

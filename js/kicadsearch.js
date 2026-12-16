@@ -119,7 +119,8 @@ function _kfShow(input){
   const rec = _kfRecent();
   const hits = q ? kfSearch(q, 40) : rec.slice();
   const matches = [...hits.filter(m => rec.includes(m)), ...hits.filter(m => !rec.includes(m))].slice(0, 25);
-  if (!matches.length){ _kfHide(); return; }
+  const jlcQ = raw.length >= 3 ? raw : "";          // also ask JLCPCB / LCSC (vast part catalogue)
+  if (!matches.length && !jlcQ){ _kfHide(); return; }
   _kfStyle();
   if (!_kfBox){
     _kfBox = document.createElement("div");
@@ -151,6 +152,7 @@ function _kfShow(input){
     d.addEventListener("mouseenter", () => _kfPreview(d));
     _kfBox.appendChild(d);
   }
+  if (jlcQ) _kfJlc(input, jlcQ);
 
   // place below the field, or flip above when there isn't room in the viewport
   const ir = input.getBoundingClientRect();
@@ -207,6 +209,7 @@ let _kfCard = null, _kfPrevT = 0, _kfPrevName = "";
 function _kfPreviewHide(){ clearTimeout(_kfPrevT); _kfPrevName = ""; if (_kfCard){ _kfCard.remove(); _kfCard = null; } }
 function _kfPreview(item){
   if (!item || !_kfBox) return;
+  if (item.dataset && item.dataset.lcsc){ _kfPreviewHide(); return; }
   const name = item.textContent;
   if (name === _kfPrevName && _kfCard) return;
   _kfPrevName = name;
@@ -248,9 +251,74 @@ function _kfPreview(item){
   }, 140);
 }
 
+/* ---------- JLCPCB / LCSC parts: search the JLC catalogue, import a part (symbol, footprint,
+   3D model via easyeda2kicad) into the GLOBAL library on the Studio; it is then a normal KiCad
+   footprint "easyeda:<name>" for previews, 3D and the KiCad project export ---------- */
+let _kfJlcT = 0, _kfJlcQ = "";
+const _kfJlcCache = new Map();
+function _kfJlcRows(input, q, res){
+  if (!_kfBox || _kfInput !== input || _kfJlcQ !== q) return;
+  _kfBox.querySelectorAll(".kf-jlc,.kf-jlch").forEach(e => e.remove());
+  const h = document.createElement("div");
+  h.className = "kf-jlch"; h.style.cssText = "padding:4px 9px;color:#8fb3d9;border-top:1px solid #3c4856;font-size:11px";
+  h.textContent = res === null ? "JLCPCB / LCSC: searching “" + q + "”…" : res.error ? "JLCPCB / LCSC: " + res.error
+    : "JLCPCB / LCSC parts (" + res.total + ") — pick one to download its footprint + 3D model into the library";
+  _kfBox.appendChild(h);
+  for (const x of (res && res.parts) || []){
+    const d = document.createElement("div");
+    d.className = "kf-item kf-jlc"; d.dataset.lcsc = x.lcsc;
+    d.style.whiteSpace = "normal";
+    d.innerHTML = (x.imported ? "✓ " : "⬇ ") + "<b>" + escHtml(x.lcsc) + "</b> " + escHtml(x.mpn) +
+      ' <span style="color:#8a96a6">· ' + escHtml(x.brand) + " · " + escHtml(x.package) + " · stock " + x.stock +
+      (x.type === "base" ? " · basic" : "") + "</span>";
+    d.title = x.desc + (x.datasheet ? "\n" + x.datasheet : "");
+    d.addEventListener("mousedown", e => { e.preventDefault(); _kfJlcPick(input, x.lcsc, d); });
+    d.addEventListener("mouseenter", () => _kfPreviewHide());
+    _kfBox.appendChild(d);
+  }
+}
+function _kfJlc(input, q){
+  _kfJlcQ = q; clearTimeout(_kfJlcT);
+  if (_kfJlcCache.has(q)) return _kfJlcRows(input, q, _kfJlcCache.get(q));
+  _kfJlcRows(input, q, null);
+  _kfJlcT = setTimeout(() => {
+    fetch("/api/parts/search?q=" + encodeURIComponent(q)).then(r => r.json().then(j => r.ok ? j : { error: j.error || j.detail || ("HTTP " + r.status) }))
+      .catch(e => ({ error: "search unavailable (" + e.message + ")" }))
+      .then(res => { if (!res.error) _kfJlcCache.set(q, res); _kfJlcRows(input, q, res); });
+  }, 450);
+}
+async function _kfJlcPick(input, lcsc, row){
+  if (row) row.textContent = "⏳ downloading " + lcsc + " from JLCPCB / EasyEDA…";
+  try {
+    const r = await fetch("/api/parts/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lcsc }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || j.detail || ("HTTP " + r.status));
+    const bare = j.footprint.slice(j.footprint.indexOf(":") + 1);
+    if (!KicadFootprints.includes(bare)) KicadFootprints.push(bare);
+    _kfJlcCache.clear();
+    // the part number travels with the component (BOM, JLC assembly)
+    const c = input.id === "i-kicad" && UI.sel && UI.sel.comp;
+    if (c){ c.lcsc = lcsc; if (!c.part && j.mpn) c.part = j.mpn; }
+    _kfPick(input, j.footprint);
+    UI.toast && UI.toast("Imported " + lcsc + " " + (j.mpn || "") + " → " + j.footprint + (j.model ? " (with 3D model)" : " (no 3D model in EasyEDA)"));
+  } catch(e){
+    if (row) row.textContent = "✗ " + lcsc + ": " + e.message;
+    (UI.warn || UI.toast)("JLCPCB import failed: " + e.message);
+  }
+}
+function escHtml(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]); }
+/* parts already in the global library join the footprint list (bare names resolve on the Studio) */
+function _kfLoadLibrary(){
+  if (location.protocol === "file:") return;
+  fetch("/api/parts/library").then(r => r.ok ? r.json() : null).then(j => {
+    for (const x of (j && j.parts) || []){ const bare = String(x.footprint || "").split(":").pop(); if (bare && !KicadFootprints.includes(bare)) KicadFootprints.push(bare); }
+  }).catch(() => {});
+}
+
 /* called once at startup (replaces the old no-op UI.wireFpSearch) */
 UI.wireFpSearch = () => {
   loadKicadFootprints();
+  setTimeout(_kfLoadLibrary, 1500);
   document.addEventListener("input", e => { if (!_kfPicking && _kfIsTarget(e.target)) _kfShow(e.target); }, true);
   document.addEventListener("focusin", e => { if (_kfIsTarget(e.target)) _kfShow(e.target); });
   // window + capture: runs before the app's own hotkeys (arrow nudge, tour, Enter commit)
@@ -262,6 +330,7 @@ UI.wireFpSearch = () => {
     } else if ((e.key === "Enter" || e.key === "Tab") && _kfBox && _kfSel >= 0){
       e.preventDefault(); e.stopImmediatePropagation();
       const item = _kfBox.querySelectorAll(".kf-item")[_kfSel];
+      if (item.dataset.lcsc){ _kfJlcPick(e.target, item.dataset.lcsc, item); return; }
       const raw = e.target.value.trim(), colon = raw.lastIndexOf(":");
       _kfPick(e.target, (colon >= 0 ? raw.slice(0, colon + 1) : "") + item.textContent);
     } else if (e.key === "Enter" && e.target.value.trim()){

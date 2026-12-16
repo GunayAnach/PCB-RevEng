@@ -180,4 +180,45 @@ async def board_3d(request: Request):
                     headers={"Cache-Control": "no-store"})
 
 
+# ---------- JLCPCB / LCSC parts (global KiCad library) and full KiCad project export ----------
+async def _fp_call(method, path, **kw):
+    try:
+        async with httpx.AsyncClient(timeout=600) as c:
+            r = await c.request(method, f"{FP_PREVIEW}{path}", **kw)
+    except httpx.HTTPError:
+        raise HTTPException(503, "KiCad service is not running on the Studio")
+    hdr = {"Cache-Control": "no-store"}
+    if r.headers.get("content-disposition"):
+        hdr["Content-Disposition"] = r.headers["content-disposition"]
+    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "text/plain"), headers=hdr)
+
+
+@app.get("/api/parts/search")
+async def parts_search(q: str, page: int = 1):
+    if not 0 < len(q) <= 120:
+        raise HTTPException(400, "query length")
+    return await _fp_call("GET", "/parts/search", params={"q": q, "page": page})
+
+
+@app.get("/api/parts/library")
+async def parts_library():
+    return await _fp_call("GET", "/parts/library")
+
+
+@app.post("/api/parts/import")
+async def parts_import(request: Request):
+    body = await request.body()
+    if not 0 < len(body) <= 4096:
+        raise HTTPException(413)
+    return await _fp_call("POST", "/parts/import", content=body, headers={"Content-Type": "application/json"})
+
+
+@app.post("/api/kicad-project")
+async def kicad_project(request: Request):
+    body = await request.body()
+    if not 0 < len(body) <= 30_000_000:
+        raise HTTPException(413, "project too large")
+    return await _fp_call("POST", "/kicad-project", content=body, headers={"Content-Type": "application/json"})
+
+
 app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="app")

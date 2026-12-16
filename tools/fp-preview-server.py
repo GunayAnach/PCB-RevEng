@@ -41,10 +41,29 @@ CACHE = Path(os.environ.get("FP_CACHE", Path.home() / ".cache/pcbreveng-fp"))
 PORT = int(os.environ.get("FP_PORT", "8791"))
 CACHE.mkdir(parents=True, exist_ok=True)
 
+# the user's global library of imported parts (JLCPCB / LCSC via easyeda2kicad), on the cache volume
+USER_LIB = Path(os.environ.get("FP_USER_LIB", CACHE.parent / "lib" if CACHE.name == "img" else CACHE / "lib"))
+USER_LIB.mkdir(parents=True, exist_ok=True)
+PARTS_DB = USER_LIB / "parts.json"
 INDEX = {}           # bare name -> library name (first library wins)
-for lib in sorted(FP_DIR.glob("*.pretty")):
-    for f in lib.glob("*.kicad_mod"):
-        INDEX.setdefault(f.stem, lib.stem)
+LIBDIRS = {}         # library name -> its .pretty directory
+
+
+def scan_libs():
+    INDEX.clear(); LIBDIRS.clear()
+    for root in (FP_DIR, USER_LIB):
+        for lib in sorted(root.glob("*.pretty")):
+            LIBDIRS.setdefault(lib.stem, lib)
+            for f in lib.glob("*.kicad_mod"):
+                INDEX.setdefault(f.stem, lib.stem)
+
+
+scan_libs()
+
+
+def kenv(**extra):
+    return dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
+                KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR), FP_USER_LIB=str(USER_LIB), **extra)
 LOCKS = {}
 LOCKS_GUARD = threading.Lock()
 
@@ -73,7 +92,7 @@ def resolve(name):
     name = (name or "").strip()
     if ":" in name:
         lib, bare = name.split(":", 1)
-        if (FP_DIR / f"{lib}.pretty" / f"{bare}.kicad_mod").is_file():
+        if lib in LIBDIRS and (LIBDIRS[lib] / f"{bare}.kicad_mod").is_file():
             return lib, bare
         name = bare
     if not re.fullmatch(r"[A-Za-z0-9_.,+\-()\[\]x ]{1,160}", name) or name not in INDEX:
@@ -83,7 +102,7 @@ def resolve(name):
 
 def model_status(lib, bare):
     """'ok' | 'missing' (footprint names a model KiCad doesn't ship) | 'none' (no model at all)"""
-    txt = (FP_DIR / f"{lib}.pretty" / f"{bare}.kicad_mod").read_text(errors="ignore")
+    txt = (LIBDIRS[lib] / f"{bare}.kicad_mod").read_text(errors="ignore")
     models = re.findall(r'\(model\s+"?([^"\s)]+)', txt)
     if not models:
         return "none"
@@ -110,10 +129,9 @@ def render(kind, lib, bare):
             return out
         with tempfile.TemporaryDirectory(prefix="fpprev-") as td:
             td = Path(td)
-            env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
-                       KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+            env = kenv()
             pcb = td / "fp.kicad_pcb"
-            subprocess.run([str(KPY), "-c", BUILD, str(FP_DIR / f"{lib}.pretty"), bare, str(pcb)],
+            subprocess.run([str(KPY), "-c", BUILD, str(LIBDIRS[lib]), bare, str(pcb)],
                            check=True, capture_output=True, timeout=60, env=env)
             if kind == "svg":
                 # labels hidden, page = board area (footprint + 1.5 mm), so the pads fill the frame
@@ -157,8 +175,7 @@ def render_board(body):
         if out.is_file():
             return out
         td = Path(td)
-        env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
-                   KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+        env = kenv()
         (td / "board.json").write_text(json.dumps(req.get("board") or {}))
         pcb, png = td / "board.kicad_pcb", td / "board.png"
         r = subprocess.run([str(KPY), str(BOARD_BUILD), str(td / "board.json"), str(pcb), str(FP_DIR)],
@@ -195,8 +212,7 @@ def render_board(body):
 def build_board_file(req):
     """The editable KiCad board itself (.kicad_pcb), for opening in KiCad."""
     td = Path(tempfile.mkdtemp(prefix="boardpcb-"))
-    env = dict(os.environ, KICAD10_3DMODEL_DIR=str(M3D_DIR), KICAD9_3DMODEL_DIR=str(M3D_DIR),
-               KICAD8_3DMODEL_DIR=str(M3D_DIR), KICAD10_FOOTPRINT_DIR=str(FP_DIR))
+    env = kenv()
     (td / "board.json").write_text(json.dumps(req.get("board") or {}))
     pcb = td / "board.kicad_pcb"
     r = subprocess.run([str(KPY), str(BOARD_BUILD), str(td / "board.json"), str(pcb), str(FP_DIR)],
@@ -204,6 +220,185 @@ def build_board_file(req):
     if r.returncode or not pcb.is_file():
         raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:200])
     return pcb
+
+
+# ---------- JLCPCB / LCSC parts → the global KiCad library (easyeda2kicad) ----------
+JLC_SEARCH = "https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList"
+PARTS_LOCK = threading.Lock()
+
+
+def parts_db():
+    try:
+        return json.loads(PARTS_DB.read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def jlc_search(q, page=1, size=25):
+    import urllib.request
+    body = json.dumps({"keyword": q[:120], "currentPage": max(1, int(page)), "pageSize": max(1, min(50, int(size)))}).encode()
+    req = urllib.request.Request(JLC_SEARCH, data=body, headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 PCB-RevEng"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        d = json.load(r)
+    info = ((d.get("data") or {}).get("componentPageInfo") or {})
+    db = parts_db()
+    out = []
+    for x in info.get("list") or []:
+        code = x.get("componentCode") or ""
+        prices = x.get("componentPrices") or []
+        out.append({
+            "lcsc": code, "mpn": x.get("componentModelEn") or x.get("erpComponentName") or "",
+            "brand": x.get("componentBrandEn") or "", "package": x.get("componentSpecificationEn") or "",
+            "desc": (x.get("describe") or "")[:240], "stock": x.get("stockCount") or 0,
+            "type": x.get("componentLibraryType") or "", "datasheet": x.get("dataManualUrl") or "",
+            "price": prices[0].get("productPrice") if prices else None,
+            "imported": db.get(code, {}).get("footprint"),
+        })
+    return {"total": info.get("total") or 0, "parts": out}
+
+
+def lcsc_import(lcsc):
+    lcsc = (lcsc or "").strip().upper()
+    if not re.fullmatch(r"C\d{2,12}", lcsc):
+        raise ValueError("not an LCSC part number (C12345)")
+    with PARTS_LOCK:
+        db = parts_db()
+        got = db.get(lcsc)
+        if got and got.get("footprint") and resolve(got["footprint"]):
+            return got
+        out = USER_LIB / "easyeda"
+        r = subprocess.run(["python3", "-m", "easyeda2kicad", "--full", f"--lcsc_id={lcsc}", "--output", str(out), "--overwrite"],
+                           capture_output=True, text=True, timeout=180, cwd=str(USER_LIB))
+        log = r.stdout + r.stderr
+        fp = re.search(r"Footprint name\s*:\s*(\S.*)", log)
+        sym = re.search(r"Symbol name\s*:\s*(\S.*)", log)
+        m3d = re.search(r"3D model path \(wrl\):\s*(\S.*)", log)
+        if not fp:
+            last = [l for l in log.strip().splitlines() if l.strip()][-1:] or ["no footprint in EasyEDA for this part"]
+            raise RuntimeError("EasyEDA import failed: " + last[0][:200])
+        meta = {}
+        try:
+            hit = [x for x in jlc_search(lcsc, 1, 5)["parts"] if x["lcsc"] == lcsc]
+            meta = hit[0] if hit else {}
+        except Exception:  # noqa: BLE001
+            pass
+        rec = {"lcsc": lcsc, "footprint": "easyeda:" + fp.group(1).strip(), "symbol": ("easyeda:" + sym.group(1).strip()) if sym else "",
+               "model": bool(m3d), "mpn": meta.get("mpn", ""), "brand": meta.get("brand", ""), "package": meta.get("package", ""),
+               "desc": meta.get("desc", ""), "datasheet": meta.get("datasheet", "")}
+        db[lcsc] = rec
+        PARTS_DB.write_text(json.dumps(db, indent=1))
+        scan_libs()
+        return rec
+
+
+# ---------- complete KiCad project (schematic + board + netlist + placement + libraries) ----------
+def _safe(name):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", name or "board").strip("._")[:60] or "board"
+
+
+def patch_sch_footprints(sch, fpids):
+    out, ref = [], None
+    for line in sch.splitlines():
+        if line.startswith("  (symbol (lib_id"):
+            ref = None
+        m = re.match(r'    \(property "Reference" "([^"]*)"', line)
+        if m:
+            ref = m.group(1)
+        if ref and line.startswith('    (property "Footprint" "') and ref in fpids:
+            line = re.sub(r'\(property "Footprint" "[^"]*"', '(property "Footprint" "' + fpids[ref] + '"', line, count=1)
+        m = re.match(r'(\s*\(path "/[0-9a-f-]+" \(reference "([^"]*)"\).*\(footprint ")[^"]*("\)\))', line)
+        if m and m.group(2) in fpids:
+            line = m.group(1) + fpids[m.group(2)] + m.group(3)
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def build_project(req):
+    import zipfile
+    name = _safe(req.get("name"))
+    td = Path(tempfile.mkdtemp(prefix="kproj-"))
+    proj = td / name
+    proj.mkdir()
+    board = req.get("board") or {}
+    board.setdefault("options", {})["schFile"] = name + ".kicad_sch"
+    (td / "board.json").write_text(json.dumps(board))
+    pcb = proj / (name + ".kicad_pcb")
+    env = kenv(BOARD_EXPORT_LIBS=str(proj))
+    r = subprocess.run([str(KPY), str(BOARD_BUILD), str(td / "board.json"), str(pcb), str(FP_DIR)],
+                       capture_output=True, text=True, timeout=300, env=env)
+    if r.returncode or not pcb.is_file():
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:200])
+    side = Path(str(pcb) + ".fpids.json")
+    fpids = json.loads(side.read_text()) if side.is_file() else {}
+    side.unlink(missing_ok=True)
+    # imported parts travel with the project: footprints, 3D models and symbols, project-relative
+    easy = sorted({v.split(":", 1)[1] for v in fpids.values() if v.startswith("easyeda:")})
+    shapes = USER_LIB / "easyeda.3dshapes"
+    if easy:
+        (proj / "easyeda.pretty").mkdir(exist_ok=True)
+        (proj / "easyeda.3dshapes").mkdir(exist_ok=True)
+        for fn in easy:
+            src = USER_LIB / "easyeda.pretty" / (fn + ".kicad_mod")
+            if not src.is_file():
+                continue
+            txt = src.read_text().replace(str(shapes), "${KIPRJMOD}/easyeda.3dshapes")
+            (proj / "easyeda.pretty" / src.name).write_text(txt)
+            for m in re.findall(r"easyeda\.3dshapes/([^\"\s)]+)", txt):
+                for f in shapes.glob(Path(m).stem + ".*"):
+                    shutil.copy(f, proj / "easyeda.3dshapes" / f.name)
+        if (USER_LIB / "easyeda.kicad_sym").is_file():
+            shutil.copy(USER_LIB / "easyeda.kicad_sym", proj / "easyeda.kicad_sym")
+    pcb.write_text(pcb.read_text().replace(str(shapes), "${KIPRJMOD}/easyeda.3dshapes"))
+    libs = [("PCB_RevEng", "PCB_RevEng.pretty")] if (proj / "PCB_RevEng.pretty").is_dir() else []
+    if easy:
+        libs.append(("easyeda", "easyeda.pretty"))
+    (proj / "fp-lib-table").write_text("(fp_lib_table\n  (version 7)\n" + "".join(
+        f'  (lib (name "{n}")(type "KiCad")(uri "${{KIPRJMOD}}/{d}")(options "")(descr "PCB RevEng project library"))\n' for n, d in libs) + ")\n")
+    if (proj / "easyeda.kicad_sym").is_file():
+        (proj / "sym-lib-table").write_text('(sym_lib_table\n  (version 7)\n  (lib (name "easyeda")(type "KiCad")(uri "${KIPRJMOD}/easyeda.kicad_sym")(options "")(descr "JLCPCB / LCSC parts"))\n)\n')
+    sch = req.get("sch") or ""
+    files = {"board": pcb.name}
+    if sch.strip():
+        (proj / (name + ".kicad_sch")).write_text(patch_sch_footprints(sch, fpids))
+        files["schematic"] = name + ".kicad_sch"
+    (proj / (name + ".kicad_pro")).write_text(json.dumps({
+        "meta": {"filename": name + ".kicad_pro", "version": 1},
+        "board": {"design_settings": {}}, "schematic": {}, "sheets": [], "text_variables": {}}, indent=2))
+    errs = []
+
+    def cli(args, what):
+        rr = subprocess.run([str(CLI)] + args, capture_output=True, text=True, timeout=300, env=env, cwd=str(proj))
+        if rr.returncode:
+            errs.append(f"{what}: " + (rr.stderr or rr.stdout).strip()[-200:])
+        return not rr.returncode
+
+    if sch.strip() and cli(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", name + ".net", name + ".kicad_sch"], "netlist"):
+        files["netlist"] = name + ".net"
+    elif req.get("netlist"):
+        (proj / (name + ".net")).write_text(req["netlist"]); files["netlist"] = name + ".net (from PCB RevEng)"
+    if cli(["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", name + "-pos.csv", pcb.name], "placement"):
+        files["placement"] = name + "-pos.csv"
+    (proj / "gerber").mkdir()
+    if cli(["pcb", "export", "gerbers", "-o", "gerber/", pcb.name], "gerbers") and \
+       cli(["pcb", "export", "drill", "-o", "gerber/", pcb.name], "drill"):
+        files["gerbers"] = "gerber/"
+    if sch.strip() and cli(["sch", "export", "pdf", "-o", name + "-schematic.pdf", name + ".kicad_sch"], "schematic pdf"):
+        files["schematic_pdf"] = name + "-schematic.pdf"
+    if req.get("bom"):
+        (proj / (name + "-bom.csv")).write_text(req["bom"]); files["bom"] = name + "-bom.csv"
+    (proj / "README.txt").write_text(
+        f"KiCad project exported by PCB RevEng.\n\nOpen {name}.kicad_pro in KiCad 10.\n\n" +
+        "\n".join(f"  {k:14} {v}" for k, v in files.items()) +
+        "\n\nFootprints: stock KiCad library footprints keep their library ids (3D models from KiCad);"
+        "\nparts traced by hand are in PCB_RevEng.pretty, JLCPCB/LCSC imports in easyeda.pretty (+ 3D models)."
+        "\nEach PCB footprint is linked to its schematic symbol, so Tools > Update PCB from Schematic matches them.\n" +
+        ("\nWarnings:\n  " + "\n  ".join(errs) + "\n" if errs else ""))
+    zp = td / (name + ".zip")
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(proj.rglob("*")):
+            if f.is_file():
+                z.write(f, Path(name) / f.relative_to(proj))
+    return zp
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -220,10 +415,29 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj).encode(), "application/json")
+
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/board3d":
-            return self._send(404, b"not found", "text/plain")
+        path = urllib.parse.urlparse(self.path).path
         n = int(self.headers.get("Content-Length") or 0)
+        if path == "/parts/import":
+            try:
+                return self._json(200, lcsc_import((json.loads(self.rfile.read(min(n, 4096)) or b"{}")).get("lcsc")))
+            except Exception as e:  # noqa: BLE001
+                return self._json(400, {"error": str(e)[:300]})
+        if path == "/kicad-project":
+            if not 0 < n <= 30_000_000:
+                return self._send(413, b"project too large", "text/plain")
+            try:
+                zp = build_project(json.loads(self.rfile.read(n)))
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, f"project export failed: {e}".encode()[:400], "text/plain")
+            body = zp.read_bytes()
+            shutil.rmtree(zp.parent, ignore_errors=True)
+            return self._send(200, body, "application/zip", {"Content-Disposition": f'attachment; filename="{zp.name}"'})
+        if path != "/board3d":
+            return self._send(404, b"not found", "text/plain")
         if not 0 < n <= 12_000_000:
             return self._send(413, b"board description too large", "text/plain")
         try:
@@ -241,6 +455,13 @@ class H(http.server.BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/health":
             return self._send(200, json.dumps({"ok": True, "footprints": len(INDEX)}).encode(), "application/json")
+        if u.path == "/parts/search":
+            try:
+                return self._json(200, jlc_search((q.get("q") or [""])[0], (q.get("page") or ["1"])[0]))
+            except Exception as e:  # noqa: BLE001
+                return self._json(502, {"error": f"JLCPCB search failed: {e}"[:300]})
+        if u.path == "/parts/library":
+            return self._json(200, {"parts": list(parts_db().values())})
         if u.path not in ("/svg", "/3d"):
             return self._send(404, b"not found", "text/plain")
         r = resolve((q.get("name") or [""])[0])

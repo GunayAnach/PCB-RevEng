@@ -196,10 +196,10 @@ const HCPen = {
      or the polygon's first corner), so painting over a trace continues that trace. Other
      nets' copper that only the brush edge reaches is kept clear (as a zone does); copper of
      another net that the centre line / filled polygon crosses is a short → clash. */
-  evaluate(shape){
+  evaluate(shape, lock){
     const side = HCPen.side, hits = HCPen.contacts({ side, shapes: [shape] }), netted = hits.filter(h => h.netId != null && getNet(h.netId));
-    let primary = null;
-    if (netted.length){
+    let primary = lock != null && getNet(lock) ? lock : null;     // a polygon keeps the net it reached first
+    if (netted.length && primary == null){
       const along = shape[0] === "s" ? shape[2] : shape[1], r = shape[0] === "s" ? shape[1] / 2 : 0;
       const step = Math.max(1, r / 2);
       outer: for (let i = 0; i < along.length; i++){
@@ -226,7 +226,11 @@ const HCPen = {
         if ((HCPen.pts || HCPen.poly) && HCPen._livePending) HCPen.liveEval(HCPen._livePending); requestRender(); }, 70);
       return;
     }
-    HCPen._liveT = now; HCPen.live = HCPen.evaluate(shape); HCPen._livePending = null;
+    HCPen._liveT = now; HCPen._livePending = null;
+    const P = HCPen.poly;
+    HCPen.live = HCPen.evaluate(shape, P ? P.net : null);
+    // the polygon takes the net of the first copper it runs over, in drawing order, and keeps it
+    if (P && P.net == null && HCPen.live.primary != null) P.net = HCPen.live.primary;
   },
 
   /* ---------- pointer ---------- */
@@ -281,8 +285,8 @@ const HCPen = {
   polyDone(){
     const P = HCPen.poly; HCPen.poly = null; HCPen.live = null; if (!P) return;
     const pts = P.pts.map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
-    if (pts.length >= 3){ if (P.erase) HCPen.eraseShape(["x", pts]); else HCPen.commit(["p", pts]); }
-    else if (pts.length === 2 && !P.erase) HCPen.commit(["s", HCPen.wpx(), pts]);       // two clicks = a line
+    if (pts.length >= 3){ if (P.erase) HCPen.eraseShape(["x", pts]); else HCPen.commit(["p", pts], P.net); }
+    else if (pts.length === 2 && !P.erase) HCPen.commit(["s", HCPen.wpx(), pts], P.net);       // two clicks = a line
     requestRender();
   },
 
@@ -300,8 +304,8 @@ const HCPen = {
     }
     return out.map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
   },
-  commit(shape){
-    const ev = HCPen.evaluate(shape), hits = ev.hits;
+  commit(shape, lock){
+    const ev = HCPen.evaluate(shape, lock), hits = ev.hits;
     if (ev.clash.length){
       HCPen.flash = { items: ev.clash, until: Date.now() + 2500, shape };
       setTimeout(requestRender, 2600);
@@ -320,14 +324,14 @@ const HCPen = {
     const pl = HCPlane.of(HCPen.side, netId, true);
     pl.shapes.push(shape);
     let adopted = 0, absorbed = 0;
-    // a same-net trace the paint now COVERS (every point and mid-point inside the plane)
-    // becomes part of the plane: one copper area, not traces. Traces it only touches stay.
-    const covered = t => t.points.every((q, i) => HCPlane.coversPt(pl, q.x, q.y, 0) &&
-      (i === 0 || HCPlane.coversPt(pl, (q.x + t.points[i - 1].x) / 2, (q.y + t.points[i - 1].y) / 2, 0)));
+    // every trace of this net (or netless) on this side that the new copper runs over is
+    // ABSORBED: its copper moves into the plane and the trace object is removed, so the
+    // polygon / stroke and the trace are one piece of copper. Other islands of the same net
+    // (e.g. the same line coming back through vias) are absorbed the same way.
     for (const h of hits){
       if (h.kind === "plane") continue;
       if (h.netId == null){ h.obj.netId = netId; adopted++; }
-      if (h.kind === "trace" && h.obj.netId === netId && !h.obj.mod && h.obj.side === pl.side && covered(h.obj)){
+      if (h.kind === "trace" && h.obj.netId === netId && !h.obj.mod && h.obj.side === pl.side){
         const i = State.traces.indexOf(h.obj);
         if (i >= 0){ pl.shapes.splice(pl.shapes.length - 1, 0, ["s", h.obj.width || State.traceW, h.obj.points.map(q => ({ x: q.x, y: q.y }))]); State.traces.splice(i, 1); absorbed++; }
       }

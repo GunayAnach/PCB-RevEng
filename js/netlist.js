@@ -170,6 +170,14 @@ function _uuid(){
     return (c === "x" ? r : (r & 3 | 8)).toString(16);
   });
 }
+/* stable symbol UUID per component, so a KiCad project export links each PCB footprint to
+   its schematic symbol (footprint path "/<uuid>") and re-exports keep the same identity */
+function kicadSymUuid(c){
+  let h = 0x811c9dc5 >>> 0; const s = "pcbreveng:" + c.id;
+  for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  const hex = (n, w) => (n >>> 0).toString(16).padStart(w, "0").slice(-w);
+  return hex(h, 8) + "-" + hex(c.id >>> 16, 4) + "-4" + hex(c.id, 3) + "-8" + hex(h >>> 4, 3) + "-" + hex(c.id, 12);
+}
 function _schEsc(s){ return String(s == null ? "" : s).replace(/\\/g,"\\\\").replace(/"/g,'\\"'); }
 
 /* decide which side (0=left, 1=right) and vertical slot each pin sits on in the
@@ -1247,7 +1255,8 @@ function exportKiCadSch(mode){
     }
     const sym = "REV_" + c.ref + "_" + c.id;
     L.push('  (symbol (lib_id "reveng:' + sym + '") (at ' + F(X) + ' ' + F(Y) + ' ' + outRot + ')' + mirror + ' (unit 1) (in_bom yes) (on_board yes)' + (c.dnp ? ' (dnp yes)' : ''));
-    L.push('    (uuid ' + _uuid() + ')');
+    L.push('    (uuid ' + kicadSymUuid(c) + ')');
+    (L._inst || (L._inst = [])).push(c);
     L.push('    (property "Reference" "' + _schEsc(c.ref) + '" (at ' + F(refX) + ' ' + F(refY) + ' 0) (effects (font (size 1.27 1.27))))');
     L.push('    (property "Value" "' + _schEsc(c.value || c.part || "~") + '" (at ' + F(valX) + ' ' + F(valY) + ' 0) (effects (font (size 1.27 1.27))))');
     L.push('    (property "Footprint" "' + _schEsc(c.kicad || "") + '" (at ' + F(X) + ' ' + F(Y) + ' 0) (effects (font (size 1.27 1.27)) hide))');
@@ -1336,6 +1345,12 @@ function exportKiCadSch(mode){
   if (typeof schJunctionPoints === "function")
     for (const j of schJunctionPoints(kiWires))
       L.push('  (junction (at ' + F(j.x) + ' ' + F(j.y) + ') (diameter 0) (color 0 0 0 0) (uuid ' + _uuid() + '))');
+  // annotation for KiCad: each symbol's reference on the root sheet (path "/<symbol uuid>")
+  L.push('  (sheet_instances (path "/" (page "1")))');
+  L.push('  (symbol_instances');
+  for (const c of (L._inst || []))
+    L.push('    (path "/' + kicadSymUuid(c) + '" (reference "' + _schEsc(c.ref) + '") (unit 1) (value "' + _schEsc(c.value || c.part || "~") + '") (footprint "' + _schEsc(c.kicad || "") + '"))');
+  L.push('  )');
   L.push(')');
   return L.join("\n");
 }

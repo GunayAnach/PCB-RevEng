@@ -132,6 +132,39 @@ function exportGerberLayer(side){
     if (t.side !== side || !t.points || t.points.length < 2) continue;
     tracks.push({ width: (t.width || 3) / pxPerMm, pts: t.points });
   }
+  // HC fork: painted copper planes (copper pen). Emitted FIRST, as dark strokes / regions,
+  // then cleared (LPC) where erased and around other nets' copper (0.2 mm clearance, as the
+  // app draws it); pads, vias and traces are drawn dark on top afterwards.
+  const planeOps = [];   // { clear, kind:"track"|"region"|"flash", width|dia, pts|x,y }
+  if (typeof HCPlane !== "undefined"){
+    const planes = HCPlane.planes(side).filter(pl => pl.shapes.length);
+    for (const pl of planes) for (const sh of pl.shapes){
+      if (sh[0] === "s" || sh[0] === "e") planeOps.push({ clear: sh[0] === "e", kind: "track", width: sh[1] / pxPerMm, pts: sh[2].length > 1 ? sh[2] : [sh[2][0], { x: sh[2][0].x + 0.01, y: sh[2][0].y }] });
+      else if (sh[1].length >= 3) planeOps.push({ clear: sh[0] === "x", kind: "region", pts: sh[1] });
+    }
+    const cl = HCPlane.clearance();
+    const foreign = (net) => net != null && planes.some(pl => pl.netId !== net);
+    for (const t of State.traces){
+      if (t.side !== side || t.points.length < 2 || !foreign(t.netId)) continue;
+      if (planes.some(pl => pl.netId !== t.netId && HCPlane.rawTrace(pl, { ...t, width: (t.width || 3) + 2 * cl })))
+        planeOps.push({ clear: true, kind: "track", width: ((t.width || 3) + 2 * cl) / pxPerMm, pts: t.points });
+    }
+    for (const v of State.vias){
+      if (!viaOnSide(v, side) || !foreign(v.netId)) continue;
+      const r = (v.r || State.viaR) + cl;
+      if (planes.some(pl => pl.netId !== v.netId && HCPlane.coversPt(pl, v.x, v.y, r)))
+        planeOps.push({ clear: true, kind: "flash", dia: 2 * r / pxPerMm, x: v.x, y: v.y });
+    }
+    for (const c of State.components){
+      const fp = compFootprint(c), s = c.scale || 1;
+      c.pins.forEach((p, i) => { const f = fp.pins[i]; if (!f || !foreign(p.netId)) return;
+        const tht = f.shape === "circle" && f.tht !== false; if (!tht && c.side !== side) return;
+        const q = pinWorldPos(c, f), d = Math.hypot(f.w, f.h) * s * pxPerMm + 2 * cl;
+        if (planes.some(pl => pl.netId !== p.netId && HCPlane.coversPt(pl, q.x, q.y, d / 2)))
+          planeOps.push({ clear: true, kind: "flash", dia: d / pxPerMm, x: q.x, y: q.y });
+      });
+    }
+  }
 
   // ---- aperture table (D10 kept as a default for region mode) ----
   const apDefs = ["%ADD10C,0.100*%"];
@@ -143,6 +176,7 @@ function exportGerberLayer(side){
     if (code == null){ code = dcode++; apMap.set(key, code); apDefs.push("%ADD" + code + "C," + diaMm.toFixed(4) + "*%"); }
     return code;
   };
+  for (const o of planeOps) if (o.kind !== "region") o.code = roundAp(o.kind === "flash" ? o.dia : o.width);
   for (const f of flashes) f.code = roundAp(f.dia);
   for (const t of tracks)  t.code = roundAp(t.width);
 
@@ -160,6 +194,25 @@ function exportGerberLayer(side){
   L.push("%LPD*%");
   for (const d of apDefs) L.push(d);
   L.push("G01*");
+  // painted planes (dark), their erasures and clearances (clear), then back to dark
+  if (planeOps.length){
+    let pol = "D", ap = null;
+    for (const o of planeOps){
+      const want = o.clear ? "C" : "D";
+      if (want !== pol){ L.push("%LP" + want + "*%"); pol = want; }
+      if (o.kind === "region"){
+        if (ap !== 10){ L.push("D10*"); ap = 10; }
+        L.push("G36*"); L.push("X" + CX(o.pts[0].x) + "Y" + CY(o.pts[0].y) + "D02*");
+        for (let i = 1; i < o.pts.length; i++) L.push("X" + CX(o.pts[i].x) + "Y" + CY(o.pts[i].y) + "D01*");
+        L.push("X" + CX(o.pts[0].x) + "Y" + CY(o.pts[0].y) + "D01*"); L.push("G37*");
+      } else {
+        if (ap !== o.code){ L.push("D" + o.code + "*"); ap = o.code; }
+        if (o.kind === "flash") L.push("X" + CX(o.x) + "Y" + CY(o.y) + "D03*");
+        else o.pts.forEach((q, i) => L.push("X" + CX(q.x) + "Y" + CY(q.y) + (i === 0 ? "D02" : "D01") + "*"));
+      }
+    }
+    if (pol !== "D") L.push("%LPD*%");
+  }
   // rectangular pads as filled regions
   if (regions.length){
     L.push("D10*");

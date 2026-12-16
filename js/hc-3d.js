@@ -62,7 +62,8 @@ const HC3D = {
       if (lib) model.push(lib);
       return {
         ref: c.ref, value: c.value || "", side: c.side, x: mm(c.x), y: mm(c.y), angle: c.rot || 0,
-        dnp: !!c.dnp, model, silk: typeof HCSilk !== "undefined" ? HCSilk.exportOf(c) : null,
+        dnp: !!c.dnp, model, uuid: typeof kicadSymUuid === "function" ? kicadSymUuid(c) : undefined, fpname: fp.id || c.fpId || "",
+        silk: typeof HCSilk !== "undefined" ? HCSilk.exportOf(c) : null,
         pads: fp.pins.map((pin, pi) => {
           const q = pinWorldPos(c, pin), tht = pin.shape === "circle" && pin.tht !== false;
           return [String(pin.num), mm(q.x), mm(q.y), +(pin.w * s).toFixed(4), +(pin.h * s).toFixed(4),

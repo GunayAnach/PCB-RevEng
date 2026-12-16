@@ -1,6 +1,7 @@
 """Build a temporary KiCad board from PCB RevEng's millimetre geometry."""
 import json
 import math
+import os
 import re
 import sys
 from collections import defaultdict
@@ -148,6 +149,22 @@ _FP_INDEX = None
 _NAME_OK = re.compile(r'[A-Za-z0-9_.,+\-()\[\]x ]{1,160}')
 
 
+_LIBDIRS = None
+
+
+def libdir(library, lib):
+    """Footprint library nickname → its .pretty directory. KiCad's own libraries plus the
+    user's global library of imported parts (FP_USER_LIB, e.g. easyeda.pretty from JLCPCB)."""
+    global _LIBDIRS
+    if _LIBDIRS is None:
+        _LIBDIRS = {}
+        roots = [Path(library)] + [Path(x) for x in os.environ.get('FP_USER_LIB', '').split(os.pathsep) if x]
+        for root in roots:
+            for d in sorted(root.glob('*.pretty')):
+                _LIBDIRS.setdefault(d.stem, d)
+    return _LIBDIRS.get(lib)
+
+
 def resolve_model(library, cand):
     """First usable footprint among the candidates ("Lib:Name", bare "Name", or the old
     [lib, name] pair). Bare names (what the part picker stores) are looked up across
@@ -155,7 +172,7 @@ def resolve_model(library, cand):
     global _FP_INDEX
     if not cand:
         return None
-    if isinstance(cand, list) and len(cand) == 2 and ':' not in cand[0] + cand[1] and Path(library, cand[0] + '.pretty').is_dir():
+    if isinstance(cand, list) and len(cand) == 2 and ':' not in cand[0] + cand[1] and libdir(library, cand[0]):
         cand = [cand[0] + ':' + cand[1]]
     if isinstance(cand, str):
         cand = [cand]
@@ -165,12 +182,14 @@ def resolve_model(library, cand):
         lib, _, name = c.rpartition(':')
         if not _NAME_OK.fullmatch(name) or (lib and not _NAME_OK.fullmatch(lib)):
             continue
-        if lib and Path(library, lib + '.pretty', name + '.kicad_mod').is_file():
+        if lib and libdir(library, lib) and (libdir(library, lib) / (name + '.kicad_mod')).is_file():
             return lib, name
         if _FP_INDEX is None:
             _FP_INDEX = {}
-            for f in sorted(Path(library).glob('*.pretty/*.kicad_mod')):
-                _FP_INDEX.setdefault(f.stem, f.parent.stem)
+            libdir(library, '')
+            for nick, d in _LIBDIRS.items():
+                for f in sorted(d.glob('*.kicad_mod')):
+                    _FP_INDEX.setdefault(f.stem, nick)
         if name in _FP_INDEX:
             return _FP_INDEX[name], name
     return None
@@ -216,7 +235,7 @@ def fuzzy_model(library, cand, nums):
         if sc < 0.45:
             break
         try:
-            fp = k.FootprintLoad(str(Path(library) / (fl + '.pretty')), fn)
+            fp = k.FootprintLoad(str(libdir(library, fl)), fn)
         except Exception:                      # noqa: BLE001
             continue
         if fp and nums <= {p.GetNumber() for p in fp.Pads()}:
@@ -284,6 +303,34 @@ def fill_zones(b):
         print(f'zone fill failed: {e}', file=sys.stderr)
 
 
+FPIDS = {}          # reference → "Lib:Footprint" written to the board (project export patches the schematic with it)
+PLACED = []
+
+
+def export_libs(dest_dir):
+    """Project export: every footprint the board uses that is NOT a stock KiCad library
+    footprint (our as-traced PCB_RevEng ones, imported easyeda parts) saved into project
+    libraries beside the board, at the origin, unrotated, on the front."""
+    dest_dir = Path(dest_dir)
+    for fp, c, back in PLACED:
+        nick, _, name = fp.GetFPIDAsString().partition(':')
+        if nick != 'PCB_RevEng':             # imported easyeda parts are copied as downloaded
+            continue
+        lib = dest_dir / (nick + '.pretty')
+        lib.mkdir(parents=True, exist_ok=True)
+        if (lib / (name + '.kicad_mod')).is_file():
+            continue
+        try:
+            f2 = k.FOOTPRINT(fp)
+            if back:
+                f2.Flip(f2.GetPosition(), k.FLIP_DIRECTION_LEFT_RIGHT)
+            f2.SetOrientationDegrees(0)
+            f2.SetPosition(k.VECTOR2I(0, 0))
+            k.FootprintSave(str(lib), f2)
+        except Exception as e:                 # noqa: BLE001
+            print(f'library save failed for {name}: {e}', file=sys.stderr)
+
+
 def main():
     src, dest, library = sys.argv[1:]
     d = json.loads(Path(src).read_text())
@@ -344,7 +391,8 @@ def main():
             print(f'model {ref}: {model[0]}:{model[1]}', file=sys.stderr)
         if model:
             lib, name = model
-            fp = k.FootprintLoad(str(Path(library) / (lib + '.pretty')), name)
+            fp = k.FootprintLoad(str(libdir(library, lib)), name)
+            fp.SetFPIDAsString(f'{lib}:{name}')
             # Keep the library body / 3D model / silkscreen, but turn and shift it so its
             # numbered pads sit on our (as-traced) pads.
             b.Add(fp)
@@ -360,6 +408,16 @@ def main():
             fp = k.FOOTPRINT(b)
             fp.SetLayer(side); fp.SetPosition(anchor)
             b.Add(fp)
+            # our own (as-traced) footprint: a project-library footprint of its own
+            fp.SetFPIDAsString('PCB_RevEng:' + re.sub(r'[^A-Za-z0-9_.+-]+', '_', f"{c.get('fpname') or 'FP'}_{ref}")[:80])
+        uid = c.get('uuid')
+        if isinstance(uid, str) and re.fullmatch(r'[0-9a-f-]{36}', uid):
+            # linked to its schematic symbol (root sheet), so KiCad's Update PCB from Schematic matches it
+            fp.SetPath(k.KIID_PATH('/' + uid))
+            if hasattr(fp, 'SetSheetname'):
+                fp.SetSheetname('Root'); fp.SetSheetfile(opts.get('schFile') or '')
+        FPIDS[ref] = fp.GetFPIDAsString()
+        PLACED.append((fp, c, back))
         fp.SetReference(ref)
         fp.SetValue(str(c.get('value') or '')[:60])
         fp.Reference().SetVisible(show_labels); fp.Value().SetVisible(False)
@@ -398,6 +456,9 @@ def main():
             fp.Add(pad)
             set_net(pad, b, rest[0] if rest else '')
     fill_zones(b)
+    if os.environ.get('BOARD_EXPORT_LIBS'):
+        export_libs(os.environ['BOARD_EXPORT_LIBS'])
+        Path(dest + '.fpids.json').write_text(json.dumps(FPIDS))
     if not b.Save(dest):
         raise RuntimeError('Failed to save render board')
     add_stackup(dest, mask, silk)

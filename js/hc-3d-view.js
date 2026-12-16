@@ -87,7 +87,7 @@ const V = {
       this.normal.set(ax === "x" ? 1 : 0, ax === "y" ? 1 : 0, ax === "z" ? 1 : 0);
       this.camera.near = this.size / 1000; this.camera.far = this.size * 100; this.camera.updateProjectionMatrix();
       this.colours(opts || {});
-      if (!keepView) this.preset("iso");
+      if (!keepView) this.preset("iso"); else if (this.flipped) this.setFlipped(true);
       this.dirty = true;
       res(this.model);
     }, rej));
@@ -121,8 +121,24 @@ const V = {
     });
     this.dirty = true;
   },
+  /* turn the board itself over (about its own vertical axis, as you would pick it up and
+     turn it) instead of moving the camera underneath it: the back side then faces up, with
+     back-side parts (e.g. SW3) standing up towards you */
+  setFlipped(on){
+    if (!this.model) return;
+    on = !!on; this.flipped = on;
+    const n = this.normal, axis = n.y || n.x ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    this.model.quaternion.setFromAxisAngle(axis, on ? Math.PI : 0);
+    // keep the board centre where it was
+    const c = this.center.clone(), rc = c.clone().applyQuaternion(this.model.quaternion);
+    this.model.position.copy(c).sub(rc);
+    this.model.updateMatrixWorld(true); this.dirty = true;
+  },
   preset(name){
     this.last = name;
+    const back = name === "isoBack" || name === "bottom";
+    this.setFlipped(back);
+    if (name === "isoBack") name = "iso"; else if (name === "bottom") name = "top";
     // KiCad's GLB: X = board x, Y = up out of the top side, Z = board y (screen-down in the
     // Board view), so "screen up" is -Z. With the wrong sign the board came out turned 180°.
     const n = this.normal.clone(), up = n.y ? new THREE.Vector3(0, 0, -1) : n.x ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, -1, 0);
