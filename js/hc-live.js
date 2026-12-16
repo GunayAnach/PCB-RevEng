@@ -501,6 +501,27 @@ const HCLive = {
       for (let i = 0; i < 120 && back.imgId === id0; i++) await HCLive.sleep(250);
       return { baked: back.imgId !== id0 };
     },
+    // Put back the exact pixels a layer's alignment was made for (keeps tx/ty/scale/warp).
+    // Guarded: refuses unless the layer still has the transform the caller expects.
+    async restore_layer_pixels(o){
+      const l = (State.layers || []).find(x => x.id === o.id);
+      if (!l) throw new Error("no layer with id " + o.id);
+      if (o.expect && ["tx","ty","scale","rot"].some(k => Math.abs((l[k] || 0) - o.expect[k]) > 1e-6)) throw new Error("layer transform changed — not restoring");
+      if (!/^\/repair\/[\w.-]+\.(jpe?g|png)$/.test(o.url || "")) throw new Error("url must be /repair/<file>");
+      const blob = await (await fetch(o.url)).blob();
+      const dataURL = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataURL; });
+      if (o.w && (img.width !== o.w || img.height !== o.h)) throw new Error(`expected ${o.w}×${o.h}, got ${img.width}×${img.height}`);
+      pushUndo("restore photo pixels");
+      l.img = img; l.dataURL = dataURL; l.url = null; l.tiles = null; l.imgW = l.imgH = null;
+      if (typeof buildLayerTiles === "function") buildLayerTiles(l);
+      rememberLayerImage(l);
+      l.imageRev = o.imageRev || layerContentRev(dataURL); l.pxW = img.width; l.pxH = img.height; l._pxMismatch = null;
+      if (typeof MP !== "undefined" && MP._imgSig) MP._imgSig.delete(l.id);
+      if (typeof markImagesDirty === "function") markImagesDirty();
+      UI.refreshLayerList(); requestRender();
+      return { layer: l.name, w: img.width, h: img.height, imageRev: l.imageRev };
+    },
     remove_layer(o){
       const l = (State.layers || []).find(l => (o.name && l.name === o.name) || (!o.name && l.side === o.side));
       if (!l) throw new Error("no such layer");
