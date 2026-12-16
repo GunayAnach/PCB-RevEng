@@ -200,6 +200,21 @@ async def parts_search(q: str, page: int = 1):
     return await _fp_call("GET", "/parts/search", params={"q": q, "page": page})
 
 
+@app.get("/api/parts/preview/{kind}")
+async def parts_preview(kind: str, lcsc: str):
+    if kind not in ("svg", "3d", "photo") or not (2 < len(lcsc) <= 14):
+        raise HTTPException(404)
+    path = "/parts/photo" if kind == "photo" else f"/parts/preview/{kind}"
+    try:
+        async with httpx.AsyncClient(timeout=240) as c:
+            r = await c.get(f"{FP_PREVIEW}{path}", params={"lcsc": lcsc})
+    except httpx.HTTPError:
+        raise HTTPException(503, "KiCad service is not running on the Studio")
+    hdr = {k: v for k, v in r.headers.items() if k.lower() in ("x-model", "x-footprint")}
+    hdr["Cache-Control"] = "public, max-age=86400" if r.status_code == 200 else "no-store"
+    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "text/plain"), headers=hdr)
+
+
 @app.get("/api/parts/library")
 async def parts_library():
     return await _fp_call("GET", "/parts/library")

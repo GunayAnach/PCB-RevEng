@@ -291,6 +291,59 @@ def lcsc_import(lcsc):
         return rec
 
 
+# ---------- hover previews for JLCPCB results (nothing is added to the library) ----------
+PREVIEW_DIR = CACHE.parent / "jlcpreview" if CACHE.name == "img" else CACHE / "jlcpreview"
+
+
+def jlc_preview_fp(lcsc):
+    """footprint + 3D model of a JLC part converted into a throw-away preview library
+    (cached per part); returns (lib, name) for render()"""
+    lcsc = (lcsc or "").strip().upper()
+    if not re.fullmatch(r"C\d{2,12}", lcsc):
+        raise ValueError("bad LCSC number")
+    got = parts_db().get(lcsc)
+    if got and got.get("footprint") and resolve(got["footprint"]):
+        return resolve(got["footprint"])
+    d = PREVIEW_DIR / lcsc
+    lib = "jlcpv_" + lcsc
+    with lock_for("jlcpv|" + lcsc):
+        mods = sorted((d / "easyeda.pretty").glob("*.kicad_mod")) if d.is_dir() else []
+        if not mods:
+            d.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(["python3", "-m", "easyeda2kicad", "--footprint", "--3d", f"--lcsc_id={lcsc}", "--output", str(d / "easyeda"), "--overwrite"],
+                               capture_output=True, text=True, timeout=120, cwd=str(d))
+            mods = sorted((d / "easyeda.pretty").glob("*.kicad_mod"))
+            if not mods:
+                raise RuntimeError("no EasyEDA footprint for " + lcsc)
+        LIBDIRS[lib] = d / "easyeda.pretty"
+        return lib, mods[0].stem
+
+
+def jlc_photo(lcsc):
+    """the part's product photo from its JLCPCB page (signed image URLs expire, so the
+    bytes are fetched here and cached)"""
+    import urllib.request
+    lcsc = (lcsc or "").strip().upper()
+    if not re.fullmatch(r"C\d{2,12}", lcsc):
+        raise ValueError("bad LCSC number")
+    out = CACHE / f"jlcphoto-{lcsc}.jpg"
+    if out.is_file():
+        return out
+    ua = {"User-Agent": "Mozilla/5.0 (Macintosh) PCB-RevEng"}
+    html = urllib.request.urlopen(urllib.request.Request(f"https://jlcpcb.com/partdetail/{lcsc}", headers=ua), timeout=25).read().decode("utf-8", "ignore")
+    urls = [u.replace("\\u0026", "&") for u in re.findall(r"https://[\w.-]+\.aliyuncs\.com/[^\"\s]*?\.(?:jpg|png)\?x-oss-[^\"\s,]*", html)]
+    urls.sort(key=lambda u: (0 if "-front." in u else 1 if "-package." in u else 2))
+    for u in urls:
+        try:
+            data = urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=25).read()
+            if len(data) > 500:
+                out.write_bytes(data)
+                return out
+        except Exception:  # noqa: BLE001
+            continue
+    raise RuntimeError("no photo on the JLCPCB page")
+
+
 # ---------- complete KiCad project (schematic + board + netlist + placement + libraries) ----------
 def _safe(name):
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name or "board").strip("._")[:60] or "board"
@@ -461,6 +514,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json(200, jlc_search((q.get("q") or [""])[0], (q.get("page") or ["1"])[0]))
             except Exception as e:  # noqa: BLE001
                 return self._json(502, {"error": f"JLCPCB search failed: {e}"[:300]})
+        if u.path in ("/parts/preview/svg", "/parts/preview/3d", "/parts/photo"):
+            lc = (q.get("lcsc") or [""])[0]
+            try:
+                if u.path == "/parts/photo":
+                    out = jlc_photo(lc)
+                    return self._send(200, out.read_bytes(), "image/jpeg")
+                lib, bare = jlc_preview_fp(lc)
+                out = render("svg" if u.path.endswith("svg") else "3d", lib, bare)
+            except Exception as e:  # noqa: BLE001
+                return self._send(404, f"no preview: {e}".encode()[:300], "text/plain")
+            extra = {"X-Footprint": bare, "X-Model": model_status(lib, bare)}
+            return self._send(200, out.read_bytes(), "image/svg+xml" if out.suffix == ".svg" else "image/png", extra)
         if u.path == "/parts/library":
             return self._json(200, {"parts": list(parts_db().values())})
         if u.path not in ("/svg", "/3d"):
