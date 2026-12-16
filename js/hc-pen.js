@@ -190,6 +190,7 @@ const HCPlane = {
 
 const HCPen = {
   pts: null, side: null, cursor: null, flash: null, hits: null, erase: false,
+  target: null,               // net the pen joins: picked by clicking a trace first
   poly: null,                 // Ctrl/⌘ polygon being built: { pts, erase }
   key: "pcbreveng.penW",
   width(){ const v = parseFloat(localStorage.getItem(HCPen.key)); return Number.isFinite(v) && v > 0 ? v : 1.0; },   // mm
@@ -205,6 +206,33 @@ const HCPen = {
   erasing(e){ const m = document.getElementById("pen-mode"); return !!((e && e.altKey) ^ (m && m.value === "erase")); },
 
   probe(shape){ return { side: HCPen.side, shapes: [shape] }; },
+  /* ---------- the net to join: pick it first, then paint over its traces freely ---------- */
+  targetNet(){ return HCPen.target != null && getNet(HCPen.target) ? HCPen.target : null; },
+  setTarget(netId){
+    HCPen.target = netId;
+    const el = document.getElementById("pen-target");
+    if (el){
+      const n = netId != null && getNet(netId);
+      el.innerHTML = n ? 'Joining <b style="color:' + netColor(netId) + '">' + n.name.replace(/</g, "&lt;") + '</b> <a href="#" id="pen-target-chg">change</a>'
+                       : '<span style="color:#ffb648">click a trace to join…</span>';
+      const a = document.getElementById("pen-target-chg");
+      if (a) a.addEventListener("click", ev => { ev.preventDefault(); HCPen.setTarget(null); HCPen.askTarget(); });
+    }
+    requestRender();
+  },
+  askTarget(){
+    UI.toast("Copper pen: click the TRACE (or pad / via) you want this plane to join. Then paint or Ctrl/⌘-click over it: it is absorbed into one copper area. (Empty area? Type a net name like GND in Net first.)");
+    UI.setHint("Pen: click a trace to join · Fill/Erase menu: Erase needs no trace");
+  },
+  pickTarget(w){
+    const side = UI.copperSide();
+    const hits = HCPen.contacts({ side, shapes: [["s", Math.max(8 / View.zoom, 2), [w]]] }).filter(h => h.netId != null && getNet(h.netId));
+    const h = hits.find(x => x.kind === "trace") || hits.find(x => x.kind === "plane") || hits[0];
+    if (h){ HCPen.setTarget(h.netId); UI.toast("Pen joins " + getNet(h.netId).name + ": paint over its traces to merge them into the plane"); return; }
+    const want = ((document.getElementById("pen-net") || {}).value || "").trim();
+    if (want){ const n = findNetByName(want) || createNet(want); HCPen.setTarget(n.id); UI.toast("Pen joins " + n.name); return; }
+    UI.toast("No trace there. Click on a trace (or pad / via) of the net to join, or type a net name in Net for an empty area.");
+  },
   contacts(pl){
     const out = [];
     for (const t of State.traces) if (t.points.length && HCPlane.touchTrace(pl, t)) out.push({ kind: "trace", obj: t, netId: t.netId });
@@ -258,7 +286,7 @@ const HCPen = {
     }
     HCPen._liveT = now; HCPen._livePending = null;
     const P = HCPen.poly;
-    HCPen.live = HCPen.evaluate(shape, P ? P.net : null);
+    HCPen.live = HCPen.evaluate(shape, P ? P.net : HCPen.targetNet());
     // the polygon takes the net of the first copper it runs over, in drawing order, and keeps it
     if (P && P.net == null && HCPen.live.primary != null) P.net = HCPen.live.primary;
   },
@@ -270,6 +298,7 @@ const HCPen = {
     e.preventDefault(); e.stopImmediatePropagation();
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
+    if (!HCPen.erasing(e) && !HCPen.targetNet()){ HCPen.pickTarget(w); return; }
     if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
     HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = HCPen.erasing(e);
     if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
@@ -295,13 +324,13 @@ const HCPen = {
     if (!HCPen.pts) return;
     e.stopImmediatePropagation();
     const pts = HCPen.simplify(HCPen.pts, HCPen.wpx() * 0.12); HCPen.pts = null; HCPen.live = null;
-    if (HCPen.erase) HCPen.eraseShape(["e", HCPen.wpx(), pts]); else HCPen.commit(["s", HCPen.wpx(), pts]);
+    if (HCPen.erase) HCPen.eraseShape(["e", HCPen.wpx(), pts]); else HCPen.commit(["s", HCPen.wpx(), pts], HCPen.targetNet());
     requestRender();
   },
 
   /* Ctrl/⌘ polygon: grow outward from the nearest edge, or notch inward when clicked inside */
   polyClick(w, erase){
-    if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase }; HCPen.live = null; }
+    if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase, net: erase ? null : HCPen.targetNet() }; HCPen.live = null; }
     else HCPen.poly.pts = HCPen.insertPt(HCPen.poly.pts, w);
     if (!HCPen.poly.erase){ const p = HCPen.poly.pts; HCPen._liveT = 0; HCPen.liveEval(p.length >= 3 ? ["p", p] : ["s", HCPen.wpx(), p]); }
     UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl/⌘ held and click to add the next corner (in order; inside the shape = cut in) · release Ctrl/⌘ to fill · Esc cancels");
@@ -471,6 +500,7 @@ const HCPen = {
       if (HCPen.poly && name !== "pen") HCPen.poly = null;
       const r = st.apply(this, arguments);
       const bar = document.getElementById("pen-bar"); if (bar) bar.hidden = name !== "pen";
+      if (name === "pen" && !HCPen.erasing()){ HCPen.setTarget(null); HCPen.askTarget(); }
       if (name === "pen") View.canvas.style.cursor = "none";
       return r;
     };
