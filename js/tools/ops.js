@@ -392,7 +392,7 @@ function splitNetByConnectivity(netId){
     }
   }
   for (const v of State.vias)
-    if (v.netId === netId) items.push({ kind:"via", via:v, x:v.x, y:v.y, r:(v.r||State.viaR), thru:true, side:null });
+    if (v.netId === netId || v.netId == null) items.push({ kind:"via", via:v, x:v.x, y:v.y, r:(v.r||State.viaR), thru:true, side:null, bridge: v.netId == null });
   for (const t of State.traces)
     if (t.netId === netId) items.push({ kind:"trace", trace:t, side:t.side });
 
@@ -410,6 +410,7 @@ function splitNetByConnectivity(netId){
       const tr = tA ? A.trace : B.trace, p = tA ? B : A;
       if (!reaches(p, tr.side)) return false;   // SMD pad does not touch a trace on a different layer
       const half = (tr.width||3)/2 + 2;
+      if (tr.mod) return traceContactPts(tr).some(q => (p.fpin ? pinEdgeDist(p.comp, p.fpin, q.x, q.y) : Math.max(0, Math.hypot(q.x-p.x, q.y-p.y) - (p.r||State.viaR))) <= half);
       for (let i=0;i<tr.points.length-1;i++){
         // closest point on this trace segment to the pad/via centre, then measure
         // to the pad's REAL edge (rectangle aware) rather than a round radius
@@ -420,6 +421,7 @@ function splitNetByConnectivity(netId){
       }
       return false;
     }
+    if (A.kind === "pin" && B.kind === "pin" && A.comp === B.comp && A.comp.pins[A.pi].num === B.comp.pins[B.pi].num) return true;   // same-number pads are joined inside the part
     // pad/via to pad/via: two SMD pads on different sides never share copper;
     // a through-hole pad or via bridges layers
     if (!(A.thru || B.thru) && A.side !== B.side) return false;
@@ -444,6 +446,8 @@ function splitNetByConnectivity(netId){
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(it);
   });
+  // netless vias only bridge; islands made of nothing but them are not nets
+  for (const [k, g] of groups) if (g.every(it => it.bridge)) groups.delete(k);
   if (groups.size < 2) return 1;
 
   // largest island keeps the original net
@@ -452,7 +456,7 @@ function splitNetByConnectivity(netId){
     const nn = createNet();
     for (const it of islands[gi]){
       if (it.kind === "pin"){ it.comp.pins[it.pi].netId = nn.id; releasePinWireNets(it.comp.id, it.pi); }
-      else if (it.kind === "via") it.via.netId = nn.id;
+      else if (it.kind === "via"){ if (!it.bridge) it.via.netId = nn.id; }
       else it.trace.netId = nn.id;
     }
   }

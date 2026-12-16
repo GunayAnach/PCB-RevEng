@@ -249,7 +249,24 @@ function minSegDist(a,b,c,d){
    another trace's centre-line, a T-junction at an interior vertex, and one trace lying
    over another, WITHOUT flagging parallel traces that merely run edge-to-edge (their
    centre-lines stay farther apart than a half width). */
+/* A MOD / bodge trace is an insulated WIRE: it connects only where its ENDS land, never
+   where it merely crosses or passes over other copper. Returns null for two copper
+   traces (use the normal tests), else whether the wire ends make contact. */
+function modWireContact(a, b){
+  if (!a.mod && !b.mod) return null;
+  const ends = t => [t.points[0], t.points[t.points.length - 1]];
+  const on = (pts, t) => pts.some(p => {
+    for (let k = 0; k < t.points.length - 1; k++)
+      if (distToSeg(p.x, p.y, t.points[k], t.points[k + 1]) <= Math.max(2, (t.width || 3) / 2)) return true;
+    return false;
+  });
+  return (a.mod && on(ends(a), b)) || (b.mod && on(ends(b), a));
+}
+/* the copper points of a trace that can touch a pad/via: a wire only at its two ends */
+function traceContactPts(t){ return t.mod ? [t.points[0], t.points[t.points.length - 1]] : null; }
+
 function tracesOverlap(a, b){
+  const w = modWireContact(a, b); if (w !== null) return w;
   // a real geometric crossing
   for (let i=0; i<a.points.length-1; i++)
     for (let k=0; k<b.points.length-1; k++)
@@ -270,6 +287,7 @@ function tracesOverlap(a, b){
    Deliberately NOT a side-by-side distance test, so parallel traces running
    close together — even with aligned endpoints — are never merged. */
 function tracesTouch(t1, t2){
+  const w = modWireContact(t1, t2); if (w !== null) return w;
   const tol = Math.max(2, Math.min((t1.width||3), (t2.width||3)) * 0.6);
   // actual crossings
   for (let i=0; i<t1.points.length-1; i++)

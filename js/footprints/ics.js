@@ -46,13 +46,17 @@ Footprints.register({
           {key:"style",label:"Style",type:"select",def:"QFP",options:["QFP","QFN"]}],
   gen(p){
     const n=p.pins, side=n/4, pt=parseFloat(p.pitch), pins=[];
-    const ext = (side-1)*pt/2, off = ext + pt*1.6;
+    const qfn = p.style === "QFN";
+    // QFN lands are short (KiCad QFN-32 5x5 P0.5: 0.875 x 0.25 at ±2.45); QFP gull-wing lands stay long.
+    // Using QFP lands for a QFN put copper ~0.4 mm beyond the real pads, so fan-out traces clipped neighbours.
+    const ext = (side-1)*pt/2, off = qfn ? ext + pt*1.4 : ext + pt*1.6;
+    const L = qfn ? 0.875 : 1.4, W = qfn ? pt*0.5 : pt*0.55;
     let num=1;
-    for (let i=0;i<side;i++) pins.push(_pin(num++,-off,-ext+i*pt,{w:1.4,h:pt*0.55,axis:"x"})); // left, top→bottom
-    for (let i=0;i<side;i++) pins.push(_pin(num++,-ext+i*pt, off,{w:pt*0.55,h:1.4,axis:"y"})); // bottom, L→R
-    for (let i=0;i<side;i++) pins.push(_pin(num++, off, ext-i*pt,{w:1.4,h:pt*0.55,axis:"x"})); // right, bottom→top
-    for (let i=0;i<side;i++) pins.push(_pin(num++, ext-i*pt,-off,{w:pt*0.55,h:1.4,axis:"y"})); // top, R→L
-    const bw = ext*2 + pt;
+    for (let i=0;i<side;i++) pins.push(_pin(num++,-off,-ext+i*pt,{w:L,h:W,axis:"x"})); // left, top→bottom
+    for (let i=0;i<side;i++) pins.push(_pin(num++,-ext+i*pt, off,{w:W,h:L,axis:"y"})); // bottom, L→R
+    for (let i=0;i<side;i++) pins.push(_pin(num++, off, ext-i*pt,{w:L,h:W,axis:"x"})); // right, bottom→top
+    for (let i=0;i<side;i++) pins.push(_pin(num++, ext-i*pt,-off,{w:W,h:L,axis:"y"})); // top, R→L
+    const bw = qfn ? 2*off + 0.1 : ext*2 + pt;
     return { label:p.style+"-"+n+" P"+p.pitch, pins, body:{w:bw,h:bw},
       kicad: p.style==="QFP" ? "Package_QFP:LQFP-"+n+"_7x7mm_P"+p.pitch+"mm" : "Package_DFN_QFN:QFN-"+n+"_P"+p.pitch+"mm" };
   }

@@ -128,7 +128,20 @@ function padHitsSeg(comp, fpin, p0, p1, halfW, tol){
     const pr = projectOnSeg(c.x, c.y, p0, p1);
     return pr.d <= fpin.w*State.pxPerMm*(comp.scale||1)/2 + halfW + tol;
   }
+  if ((fpin.copperShape || fpin.shape) === "oval"){
+    // a stadium = its centre-line segment grown by the short half-size; testing its bounding
+    // box (as before) flagged traces passing the rounded ends as shorts
+    const s = State.pxPerMm * (comp.scale || 1), w = fpin.w * s, h = fpin.h * s, d = Math.abs(w - h) / 2;
+    const o = pinOBB(comp, fpin), ax = w >= h ? o.ux : o.vx, ay = w >= h ? o.uy : o.vy;
+    const a0 = { x: o.cx - ax * d, y: o.cy - ay * d }, a1 = { x: o.cx + ax * d, y: o.cy + ay * d };
+    return segSegDist(a0, a1, p0, p1) <= Math.min(w, h) / 2 + halfW + tol;
+  }
   return obbOverlap(pinOBB(comp, fpin), segOBB(p0, p1, halfW), tol);
+}
+function segSegDist(a0, a1, b0, b1){
+  if (segsIntersect(a0, a1, b0, b1)) return 0;
+  return Math.min(distToSeg(a0.x, a0.y, b0, b1), distToSeg(a1.x, a1.y, b0, b1),
+                  distToSeg(b0.x, b0.y, a0, a1), distToSeg(b1.x, b1.y, a0, a1));
 }
 function compRadius(comp){
   const fp = compFootprint(comp);

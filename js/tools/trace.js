@@ -299,6 +299,7 @@ function padTouchingPoint(px, py, side, halfW){
 function viaTouchesTrace(v, t){
   if (!viaOnSide(v, t.side)) return false;
   const reach = (t.width || State.traceW) / 2 + (v.r || State.viaR);
+  if (t.mod) return traceContactPts(t).some(p => Math.hypot(p.x - v.x, p.y - v.y) <= reach);   // a wire touches only with its ends
   for (let k=0; k<t.points.length-1; k++)
     if (distToSeg(v.x, v.y, t.points[k], t.points[k+1]) <= reach) return true;
   return false;
@@ -310,6 +311,7 @@ function viaTouchesTrace(v, t){
    coinciding — is caught too (tracesTouch's mid-segment guard misses those). Half-width tolerance
    keeps parallel traces (centre-lines ~a full width apart) from being joined. */
 function tracesJoined(t1, t2){
+  const w = modWireContact(t1, t2); if (w !== null) return w;
   if (tracesTouch(t1, t2)) return true;
   const tol = Math.max(2, Math.min((t1.width||State.traceW), (t2.width||State.traceW)) * 0.6);
   const near = (pts, other) => {

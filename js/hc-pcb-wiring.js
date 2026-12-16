@@ -21,6 +21,8 @@ const HCPcbWiring = {
           r:Math.hypot(f.w,f.h)*State.pxPerMm*(c.scale||1)/2}));
       });
     }
+    // pads sharing a number on one part (e.g. a tactile switch's 1/1 and 2/2 legs) are joined inside the part
+    const byNum=new Map(); for(const a of pads){ const k=a.c.id+'#'+a.pin.num; if(byNum.has(k)) join(a,byNum.get(k)); else byNum.set(k,a); }
     for (let i=0;i<tracks.length;i++) for(let j=i+1;j<tracks.length;j++){
       const a=tracks[i], b=tracks[j];
       if(a.t.side===b.t.side && bboxOverlap(a.box,b.box) && tracesOverlap(a.t,b.t)) join(a,b);
@@ -40,6 +42,7 @@ const HCPcbWiring = {
       const q=b.box, {x,y}=a.pt, r=a.r;
       if(x+r<q.minX || x-r>q.maxX || y+r<q.minY || y-r>q.maxY) continue;
       const ps=b.t.points;
+      if(b.t.mod){ if(traceContactPts(b.t).some(q=>pinEdgeDist(a.c,a.f,q.x,q.y)<=(b.t.width||3)/2+2)) join(a,b); continue; }   // insulated wire: ends only
       for(let k=1;k<ps.length;k++) if(padHitsSeg(a.c,a.f,ps[k-1],ps[k],(b.t.width||3)/2,0)) {join(a,b);break;}
     }
     const groups=new Map();

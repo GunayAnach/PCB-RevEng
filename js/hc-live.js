@@ -501,6 +501,22 @@ const HCLive = {
       for (let i = 0; i < 120 && back.imgId === id0; i++) await HCLive.sleep(250);
       return { baked: back.imgId !== id0 };
     },
+    split_net(o){
+      const n = State.nets.find(n => n.name === o.net); if (!n) throw new Error("no net " + o.net);
+      const before = new Set(State.nets.map(x => x.id));
+      const k = splitNetByConnectivity(n.id); pruneNets();
+      const made = State.nets.filter(x => !before.has(x.id)).map(x => ({ net: x.name,
+        pins: State.components.flatMap(c => c.pins.filter(p => p.netId === x.id).map(p => c.ref + "." + p.num)) }));
+      return { islands: k, kept: n.name, made };
+    },
+    set_trace_points(o){
+      const t = State.traces.find(t => t.id === o.trace); if (!t) throw new Error("no trace " + o.trace);
+      const cur = t.points.map(q => [Math.round(q.x), Math.round(q.y)]);
+      if (o.expect && JSON.stringify(cur) !== JSON.stringify(o.expect)) throw new Error("trace changed: " + JSON.stringify(cur));
+      t.points = o.points.map(([x, y]) => ({ x, y }));
+      HCLive.touch("t" + t.id, o.points[0][0], o.points[0][1]);
+      return { trace: t.id, points: o.points.length };
+    },
     // Put back the exact pixels a layer's alignment was made for (keeps tx/ty/scale/warp).
     // Guarded: refuses unless the layer still has the transform the caller expects.
     async restore_layer_pixels(o){
