@@ -210,6 +210,11 @@ const HCPen = {
   erasing(e){ const m = document.getElementById("pen-mode"); return !!((e && e.altKey) ^ (m && m.value === "erase")); },
 
   probe(shape){ return { side: HCPen.side, shapes: [shape] }; },
+  /* Ctrl held? The event flag, or the Control key we saw go down ourselves: on some Mac
+     setups (Ctrl-click = secondary click) the click event arrives without a usable ctrlKey,
+     or only as a contextmenu event */
+  ctrlHeld: false,
+  ctrlOn(e){ return !!(e && e.ctrlKey) || HCPen.ctrlHeld; },
   /* ---------- the net to join: pick it first, then paint over its traces freely ---------- */
   targetNet(){ return HCPen.target != null && getNet(HCPen.target) ? HCPen.target : null; },
   setTarget(netId){
@@ -321,12 +326,18 @@ const HCPen = {
   down(e){
     // Ctrl-click (not ⌘) builds polygons on every OS. On a Mac, Chrome reports Ctrl-click as the
     // secondary button, so accept button 2 when Ctrl is held
-    if (!HCPen.active() || Keys.space || !(e.button === 0 || (e.button === 2 && e.ctrlKey))) return;
+    const ctrl = HCPen.ctrlOn(e);
+    if (!HCPen.active() || Keys.space || !(e.button === 0 || (e.button === 2 && ctrl))) return;
+    HCPen._downT = performance.now();
     e.preventDefault(); e.stopImmediatePropagation();
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
     if (!HCPen.erasing(e) && (!HCPen.targetNet() || e.shiftKey)){ HCPen.pickTarget(w); return; }
-    if (e.ctrlKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
+    if (ctrl){
+      // the same physical click can reach us twice on a Mac (contextmenu + pointerdown): one corner
+      const now = performance.now(), last = HCPen._polyXY;
+      if (last && now - HCPen._polyT < 400 && Math.hypot(last.x - e.clientX, last.y - e.clientY) < 3) return;
+      HCPen._polyT = now; HCPen._polyXY = { x: e.clientX, y: e.clientY }; HCPen.polyClick(w, HCPen.erasing(e)); return; }
     HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = HCPen.erasing(e);
     if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
     try { View.canvas.setPointerCapture(e.pointerId); } catch(_){}
@@ -512,7 +523,30 @@ const HCPen = {
     window.addEventListener("pointerup", e => HCPen.up(e), true);
     host.addEventListener("pointerleave", () => { if (HCPen.active()){ HCPen.cursor = null; requestRender(); } });
     host.addEventListener("dblclick", e => { if (HCPen.active()) e.stopImmediatePropagation(); }, true);
-    host.addEventListener("contextmenu", e => { if (HCPen.active() && (e.ctrlKey || HCPen.poly)){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // Ctrl-click on a Mac = no menu
+    host.addEventListener("contextmenu", e => {
+      if (!HCPen.active() || !(HCPen.ctrlOn(e) || HCPen.poly)) return;
+      e.preventDefault(); e.stopImmediatePropagation();         // Ctrl-click on a Mac = no menu
+      // fallback: a Mac Ctrl-click that reached us ONLY as a context-menu event adds the corner
+      const now = performance.now();
+      if (HCPen.ctrlOn(e) && !(now - (HCPen._downT || 0) < 400) && !(now - (HCPen._polyT || 0) < 400)){
+        if (!HCPen.erasing(e) && !HCPen.targetNet()){ HCPen.pickTarget(HCPen.world(e)); return; }
+        HCPen._polyT = now; HCPen._polyXY = { x: e.clientX, y: e.clientY }; HCPen.polyClick(HCPen.world(e), HCPen.erasing(e));
+      }
+    }, true);
+    // and one that arrived only as a legacy mousedown (no pointerdown)
+    host.addEventListener("mousedown", e => {
+      if (!HCPen.active() || !HCPen.ctrlOn(e)) return;
+      if (performance.now() - (HCPen._downT || 0) < 400) return;
+      try {
+        HCPen.down({ button: e.button === 2 ? 2 : 0, ctrlKey: true, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
+          clientX: e.clientX, clientY: e.clientY, offsetX: e.offsetX, offsetY: e.offsetY, target: e.target, currentTarget: View.canvas,
+          pointerId: 1, pointerType: "mouse", preventDefault: () => e.preventDefault(), stopImmediatePropagation: () => e.stopImmediatePropagation() });
+      } catch(err){ console.warn("pen mousedown fallback", err); }
+    }, true);
+    window.addEventListener("keydown", e => { if (e.key === "Control" && !HCPen.ctrlHeld){ HCPen.ctrlHeld = true;
+      if (HCPen.active()) UI.setHint("Ctrl held: click the polygon corners · release Ctrl to fill"); } }, true);
+    window.addEventListener("keyup", e => { if (e.key === "Control") HCPen.ctrlHeld = false; }, true);
+    window.addEventListener("blur", () => { HCPen.ctrlHeld = false; });
     window.addEventListener("keydown", e => {
       const t = e.target; if (!HCPen.active() || (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName))) return;
       if (e.key === "[" || e.key === "]"){ e.preventDefault(); e.stopImmediatePropagation(); HCPen.setWidth(HCPen.width() * (e.key === "]" ? 1.25 : 0.8)); }
