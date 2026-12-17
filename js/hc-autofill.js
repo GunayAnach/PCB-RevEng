@@ -300,8 +300,8 @@ const HCFill = {
     if (!polys.length){ UI.toast("Autofill erase: nothing to erase there"); return; }
     pushUndo("autofill erase " + getNet(pl.netId).name);
     for (const pts of polys) pl.shapes.push(["x", pts]);
-    this.mode = null; this.refreshButtons(); HCPen.after();
-    UI.setHint("Autofill erase: removed a " + getNet(pl.netId).name + " area · Ctrl+Z undoes it");
+    this.refreshButtons(); HCPen.after();      // stays active: click more areas, Esc ends
+    UI.setHint("Autofill erase: removed a " + getNet(pl.netId).name + " area · click another area, Esc to finish · Ctrl+Z undoes it");
   },
   eraseAll(){
     const side = UI.copperSide(), list = HCPlane.planes(side);
@@ -312,14 +312,15 @@ const HCFill = {
     HCPen.after();
     UI.setHint("Erased all painted / filled copper on " + side + " · Ctrl+Z undoes it");
   },
-  zoneClick(w){
+  zoneClick(w, e){
     const side = UI.copperSide();
+    if (e && e.shiftKey && !HCPen.erasing() && this.mode === "area"){ this.mode = "pick"; }   // Shift+click: new net
     if (HCPen.erasing()){ this.eraseAt(side, w); return; }
     if (this.mode === "pick"){
-      const hits = HCPen.contacts({ side, shapes: [["s", Math.max(6 / View.zoom, 2), [w]]] }).filter(h => h.netId != null && getNet(h.netId));
-      const h = hits.find(x => x.kind === "trace") || hits[0];
-      if (!h){ UI.toast("Autofill zone: click on a trace (or pad / via) of the net to fill with"); return; }
-      this.net = h.netId; this.mode = "area";
+      // same nearest-copper pick as the pen (and it sets the pen's join net too)
+      const before = HCPen.target; HCPen.target = null; HCPen.pickTarget(w);
+      if (!HCPen.targetNet()){ HCPen.target = before; HCPen.setTarget(before); return; }
+      this.net = HCPen.targetNet(); this.mode = "area";
       UI.setHint("Autofill zone: " + getNet(this.net).name + " — now click inside the area to fill (Esc cancels)");
       this.refreshButtons(); requestRender(); return;
     }
@@ -329,9 +330,9 @@ const HCFill = {
       const G = r.G, total = G.gw * G.gh;
       if (r.cells > total * 0.6 && r.photo){ UI.toast("Autofill zone: that colour runs over most of the board — lower Tol and try again"); return; }
       const res = this.commitRegion(side, net, G, r.region, "autofill zone " + getNet(net).name);
-      this.mode = null; this.refreshButtons(); HCPen.after();
+      this.refreshButtons(); HCPen.after();      // stays active until Esc: keep clicking areas
       UI.setHint(res ? "Autofill zone: " + getNet(net).name + " filled (" + (r.cells * G.s * G.s / this.ppm() / this.ppm()).toFixed(1) + " mm²" +
-        (res.absorbed ? ", " + res.absorbed + " trace(s) absorbed" : "") + (r.photo ? ", from the photo" : ", no photo: free space up to other nets") + ") · Ctrl+Z undoes it"
+        (res.absorbed ? ", " + res.absorbed + " trace(s) absorbed" : "") + (r.photo ? ", from the photo" : ", no photo: free space up to other nets") + ") · click the next area, Shift+click a trace for another net, Esc to finish"
         : "Autofill zone: nothing to fill there");
     }
   },
@@ -388,7 +389,7 @@ const HCFill = {
   },
   refreshButtons(){
     const er = typeof HCPen !== "undefined" && HCPen.erasing(), b = document.getElementById("fill-zone"), a = document.getElementById("fill-all");
-    if (b) b.classList.toggle("active", !!this.mode);
+    if (b){ b.classList.toggle("active", !!this.mode); b.setAttribute("aria-pressed", this.mode ? "true" : "false"); }
     if (b) b.textContent = this.mode === "pick" ? "Click a trace…" : this.mode === "area" ? "Click the area…" : er ? "Autoerase zone" : "Autofill zone";
     if (a) a.textContent = er ? "Erase all" : "Autofill all";
   },
@@ -410,7 +411,11 @@ const HCFill = {
     const tol = document.getElementById("fill-tol");
     try { const v = localStorage.getItem(this.tolKey); if (v) tol.value = v; } catch(e){}
     tol.addEventListener("change", () => { try { localStorage.setItem(this.tolKey, tol.value); } catch(e){} });
-    document.getElementById("fill-zone").addEventListener("click", () => { this.mode = this.mode ? null : (HCPen.erasing() ? "area" : "pick"); this.net = null; this.refreshButtons();
+    document.getElementById("fill-zone").addEventListener("click", () => {
+      // toggles; starts straight in the area step when the pen already has a join net
+      const tn = HCPen.targetNet();
+      this.mode = this.mode ? null : (HCPen.erasing() || tn != null ? "area" : "pick"); this.net = this.mode && !HCPen.erasing() ? tn : null; this.refreshButtons();
+      if (this.mode === "area" && this.net != null){ UI.setHint("Autofill zone: " + getNet(this.net).name + " — click inside each area to fill · Shift+click a trace for another net · Esc to finish"); return; }
       if (this.mode) UI.setHint(HCPen.erasing() ? "Autofill erase: click inside the painted / filled area to remove (Esc cancels)" : "Autofill zone: click a trace of the net to fill with (Esc cancels)"); });
     document.getElementById("fill-all").addEventListener("click", () => HCPen.erasing() ? this.eraseAll() : this.fillAll());
     const modeSel = document.getElementById("pen-mode");
@@ -419,12 +424,12 @@ const HCFill = {
       modeSel.addEventListener("change", () => { try { localStorage.setItem("pcbreveng.penMode", modeSel.value); } catch(e){} this.mode = null; this.refreshButtons(); requestRender(); });
     }
     document.getElementById("fill-absorb").addEventListener("click", () => this.absorbAll());
-    window.addEventListener("keydown", e => { if (e.key === "Escape" && this.mode){ this.mode = null; this.refreshButtons(); UI.setHint("Autofill zone cancelled"); } }, true);
+    window.addEventListener("keydown", e => { if (e.key === "Escape" && this.mode){ this.mode = null; this.refreshButtons(); UI.setHint("Autofill zone off"); } }, true);
     const host = document.getElementById("canvas-wrap") || document.getElementById("canvas").parentNode;
     host.addEventListener("pointerdown", e => {
       if (!this.mode || Tools.name !== "pen" || e.button !== 0 || Keys.space) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const pt = canvasPoint(e); this.zoneClick(screenToWorld(pt.x, pt.y));
+      const pt = canvasPoint(e); this.zoneClick(screenToWorld(pt.x, pt.y), e);
     }, true);
     this.refreshButtons();
     const st = window.setTool;

@@ -63,7 +63,7 @@ select:focus,input:focus,textarea:focus{outline:1px solid var(--accent);}
 #toolbar .tool span{font-size:10px; color:var(--fg-dim);}
 #toolbar .tool.active{background:var(--accent); border-color:var(--accent); color:#08233f;}
 #toolbar .tool.active span{color:#08233f;}
-#btn-flip.active,#btn-mask.active,#btn-xray.active{background:var(--accent2); border-color:var(--accent2); color:#3a2600;}
+#btn-flip.active,#btn-mask.active,#btn-xray.active,#fill-zone.active{background:var(--accent2); border-color:var(--accent2); color:#3a2600;}
 
 /* ---------- layout ---------- */
 #main{display:flex; flex:1 1 auto; min-height:0;}
