@@ -399,8 +399,14 @@ const HCFill = {
       '<button type="button" id="fill-all" class="tb-btn" title="Autofill all: for every net with traces on this side, find the copper area its traces sit on in the photo and fill it with that net (thin tracks stay traces). Other nets are never crossed. One Ctrl+Z undoes it all.">Autofill all</button>' +
       '<label class="tb-label" for="fill-tol" title="Colour tolerance for the photo fill: higher = spreads over more varied copper shades, lower = stops at smaller colour changes">Tol</label>' +
       '<input id="fill-tol" type="number" min="5" max="150" step="5" value="40" style="width:46px" title="Colour tolerance for the photo fill: higher = spreads over more varied copper shades, lower = stops at smaller colour changes">' +
+      '<label class="tb-label" for="plane-clear" title="Gap (mm) kept between painted / filled copper and copper of OTHER nets: traces, pads, vias. Applies on screen, to Autofill, Gerbers and the KiCad zones. Typical: 0.2 (fab minimum) to 0.5 (ground pours)">Gap</label>' +
+      '<input id="plane-clear" type="number" min="0.1" max="3" step="0.05" style="width:52px" title="Gap (mm) kept between painted / filled copper and copper of OTHER nets: traces, pads, vias. Applies on screen, to Autofill, Gerbers and the KiCad zones. Typical: 0.2 (fab minimum) to 0.5 (ground pours)">' +
       '<button type="button" id="fill-absorb" class="tb-btn" title="Remove hand-drawn traces that lie on a fill of their own net: their copper becomes part of the fill. Vias, parts, labels and silkscreen stay.">Absorb traces</button>');
     this.refreshButtons();
+    const clr = document.getElementById("plane-clear");
+    clr.value = HCPlane.CLEAR_MM;
+    clr.addEventListener("change", () => { HCPlane.CLEAR_MM = clr.value; clr.value = HCPlane.CLEAR_MM; markDirty(); requestRender();
+      UI.setHint("Gap to other nets: " + HCPlane.CLEAR_MM + " mm (existing fills are re-cut on screen and in exports; re-run Autofill to fill into a smaller gap)"); });
     const tol = document.getElementById("fill-tol");
     try { const v = localStorage.getItem(this.tolKey); if (v) tol.value = v; } catch(e){}
     tol.addEventListener("change", () => { try { localStorage.setItem(this.tolKey, tol.value); } catch(e){} });

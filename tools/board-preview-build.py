@@ -119,7 +119,7 @@ CLEAR_MM = 0.4     # plane / fill clearance to other nets (matches the editor's 
 EDGE_MM = 0.3      # copper-to-board-edge clearance (matches the editor's HCPlane.EDGE_MM)
 
 
-def add_planes(b, layers, planes, outline=None):
+def add_planes(b, layers, planes, outline=None, clear_mm=None):
     """Painted copper planes → one filled copper zone per outline, on the plane's net:
     a hand-painted ground / power / antenna plane exactly where it was painted.
     Smaller zones get a higher priority, so a fill lying inside another net's bigger zone
@@ -151,7 +151,7 @@ def add_planes(b, layers, planes, outline=None):
                 zo.AddHole(area.CHole(i, h))
             z.SetZoneName(f'pen {net or "no-net"} {side}')
             z.SetMinThickness(mm(0.1))
-            z.SetLocalClearance(mm(CLEAR_MM))
+            z.SetLocalClearance(mm(clear_mm or CLEAR_MM))
             z.SetPadConnection(k.ZONE_CONNECTION_FULL)
             z.SetAssignedPriority(1 + rank)
             fill = k.SHAPE_POLY_SET(zo)
@@ -385,7 +385,11 @@ def main():
         b.GetDesignSettings().m_CopperEdgeClearance = mm(EDGE_MM)
     except Exception:                          # noqa: BLE001
         pass
-    add_planes(b, layers, d.get('planes') or [], d.get('outline'))
+    try:
+        clr = min(3.0, max(0.1, float(d.get('planeClearance') or CLEAR_MM)))
+    except (TypeError, ValueError):
+        clr = CLEAR_MM
+    add_planes(b, layers, d.get('planes') or [], d.get('outline'), clr)
     for x, y, diameter, hole, start, end, *rest in d['vias']:
         v = k.PCB_VIA(b)
         through = start == 'front' and end == 'back'

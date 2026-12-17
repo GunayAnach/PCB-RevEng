@@ -22,7 +22,7 @@ const HCTips = {
     "chk-hidelabels": "Hide the editor's floating ref/value labels. Showing them turns the Silkscreen view off.",
     "chk-hideimage": "Hide all photo layers at once without changing each layer's own visibility.",
     "chk-silk": "Silkscreen: each part's reference at real printed size, where it will be on the board and in KiCad. Turning it on hides the floating Labels. In Select, drag a label to move it (0.05 mm grid, Shift = free), R over a label turns it 90°.",
-    "pen-bar": "Copper pen settings: size (also [ / ]) and the net for paint that touches no copper yet. Drag paints, Ctrl/⌘+clicks make a filled polygon (inside click cuts in), Alt-drag erases.",
+    "pen-bar": "Copper pen settings: size (also [ / ]) and the net for paint that touches no copper yet. Drag paints, Ctrl+clicks make a filled polygon (inside click cuts in), Alt-drag erases.",
     /* ---------- Photo automation ---------- */
     "hc-photo-place": "AutoPlace Parts: AI looks at the photos and suggests footprints. You review them; values start as “?” and no nets are assigned. Correct the pads before AutoTrace.",
     "hc-photo-trace": "AutoTrace: follows copper on the photo between pads and vias and proposes routes to review. It never merges two existing nets and skips large copper areas. Tick “Pads aligned to photos” first.",

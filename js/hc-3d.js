@@ -73,7 +73,7 @@ const HC3D = {
       };
     });
     return {
-      layerCount: State.layerCount || 2, thickness: 1.6, outline: outline.map(P), traces, planes, vias, pours, components,
+      layerCount: State.layerCount || 2, thickness: 1.6, outline: outline.map(P), traces, planes, planeClearance: typeof HCPlane !== "undefined" ? HCPlane.CLEAR_MM : 0.4, vias, pours, components,
       options: { mask: $("#pcb3d-mask").value, silk: $("#pcb3d-silk").value,
                  hideComponents: !!hide.components, hideLabels: !!hide.labels },
     };

@@ -5,14 +5,14 @@
    to KiCad as a filled copper zone of that net (ground / power / antenna plane).
 
    shapes:  ["s", w, pts]  painted stroke (round ends, width w px)
-            ["p", pts]     filled polygon (Ctrl/⌘-click points)
-            ["e", w, pts]  erased stroke (Alt-drag)      ["x", pts] erased polygon (Ctrl/⌘+Alt clicks)
+            ["p", pts]     filled polygon (Ctrl-click points)
+            ["e", w, pts]  erased stroke (Alt-drag)      ["x", pts] erased polygon (Ctrl+Alt clicks)
 
    · Drag: paint. The area takes the net of the copper it lands on.
-   · Ctrl/⌘ + clicks: 1st = start, 2nd = line, 3rd = filled triangle, 4th = quad…
+   · Ctrl + clicks: 1st = start, 2nd = line, 3rd = filled triangle, 4th = quad…
      a click outside grows the shape to that point, a click INSIDE notches it in
-     (cuts that space off). Releasing Ctrl/⌘ fills it. Esc cancels.
-   · Alt + drag (or Ctrl/⌘+Alt clicks) erases from the planes on this side.
+     (cuts that space off). Releasing Ctrl fills it. Esc cancels.
+   · Alt + drag (or Ctrl+Alt clicks) erases from the planes on this side.
    · A same-net trace the paint covers is absorbed into the plane (one copper area).
    · Touching copper of two different nets is refused with an error; the clash flashes.
    · Each stroke / polygon is one undo step. Size: slider or [ / ]. */
@@ -93,7 +93,10 @@ const HCPlane = {
     return false;
   },
 
-  CLEAR_MM: 0.4,               // plane / fill clearance to other nets' copper
+  // plane / fill clearance to other nets' copper (mm): pen bar "Gap", remembered per browser
+  get CLEAR_MM(){ if (HCPlane._clr == null){ let v = NaN; try { v = parseFloat(localStorage.getItem("pcbreveng.planeClearMm")); } catch(e){}
+    HCPlane._clr = Number.isFinite(v) && v >= 0.1 && v <= 3 ? v : 0.4; } return HCPlane._clr; },
+  set CLEAR_MM(v){ HCPlane._clr = Math.max(0.1, Math.min(3, +v || 0.4)); try { localStorage.setItem("pcbreveng.planeClearMm", String(HCPlane._clr)); } catch(e){} },
   clearance(){ return HCPlane.CLEAR_MM * (State.pxPerMm > 0 ? State.pxPerMm : 10); },
   /* copper never reaches the board edge: painted / filled copper keeps this distance inside
      the outline (fab minimum is ~0.3 mm; KiCad's DRC gets the same copper-to-edge value) */
@@ -192,7 +195,7 @@ const HCPlane = {
 const HCPen = {
   pts: null, side: null, cursor: null, flash: null, hits: null, erase: false,
   target: null,               // net the pen joins: picked by clicking a trace first
-  poly: null,                 // Ctrl/⌘ polygon being built: { pts, erase }
+  poly: null,                 // Ctrl polygon being built: { pts, erase }
   key: "pcbreveng.penW",
   width(){ const v = parseFloat(localStorage.getItem(HCPen.key)); return Number.isFinite(v) && v > 0 ? v : 1.0; },   // mm
   setWidth(mm){
@@ -222,7 +225,7 @@ const HCPen = {
     requestRender();
   },
   askTarget(){
-    UI.toast("Copper pen: click the TRACE (or pad / via) you want this plane to join. Then paint or Ctrl/⌘-click over it: it is absorbed into one copper area. (Empty area? Type a net name like GND in Net first.)");
+    UI.toast("Copper pen: click the TRACE (or pad / via) you want this plane to join. Then paint or Ctrl-click over it: it is absorbed into one copper area. (Empty area? Type a net name like GND in Net first.)");
     UI.setHint("Pen: click a trace to join · Fill/Erase menu: Erase needs no trace");
   },
   pickTarget(w){
@@ -316,12 +319,14 @@ const HCPen = {
   /* ---------- pointer ---------- */
   world(e){ const pt = canvasPoint(e); updatePane(pt); return screenToWorld(pt.x, pt.y); },
   down(e){
-    if (!HCPen.active() || e.button !== 0 || Keys.space) return;
+    // Ctrl-click (not ⌘) builds polygons on every OS. On a Mac, Chrome reports Ctrl-click as the
+    // secondary button, so accept button 2 when Ctrl is held
+    if (!HCPen.active() || Keys.space || !(e.button === 0 || (e.button === 2 && e.ctrlKey))) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (typeof mpDenied === "function" && mpDenied("editTraces", "paint copper")) return;
     const w = HCPen.world(e);
     if (!HCPen.erasing(e) && (!HCPen.targetNet() || e.shiftKey)){ HCPen.pickTarget(w); return; }
-    if (e.ctrlKey || e.metaKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
+    if (e.ctrlKey){ HCPen.polyClick(w, HCPen.erasing(e)); return; }
     HCPen.side = UI.copperSide(); HCPen.pts = [w]; HCPen.live = null; HCPen._liveT = 0; HCPen.erase = HCPen.erasing(e);
     if (!HCPen.erase) HCPen.liveEval(["s", HCPen.wpx(), HCPen.pts]);
     try { View.canvas.setPointerCapture(e.pointerId); } catch(_){}
@@ -350,12 +355,12 @@ const HCPen = {
     requestRender();
   },
 
-  /* Ctrl/⌘ polygon: grow outward from the nearest edge, or notch inward when clicked inside */
+  /* Ctrl polygon: grow outward from the nearest edge, or notch inward when clicked inside */
   polyClick(w, erase){
     if (!HCPen.poly){ HCPen.side = UI.copperSide(); HCPen.poly = { pts: [w], erase: !!erase, net: erase ? null : HCPen.targetNet() }; HCPen.live = null; }
     else HCPen.poly.pts = HCPen.insertPt(HCPen.poly.pts, w);
     if (!HCPen.poly.erase){ const p = HCPen.poly.pts; HCPen._liveT = 0; HCPen.liveEval(p.length >= 3 ? ["p", p] : ["s", HCPen.wpx(), p]); }
-    UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl/⌘ held and click to add the next corner (in order; inside the shape = cut in) · release Ctrl/⌘ to fill · Esc cancels");
+    UI.setHint("Pen polygon: " + HCPen.poly.pts.length + " point(s) · keep Ctrl held and click to add the next corner (in order; inside the shape = cut in) · release Ctrl to fill · Esc cancels");
     requestRender();
   },
   /* points are added IN CLICK ORDER: the new point follows the last one and the shape
@@ -513,11 +518,11 @@ const HCPen = {
       if (e.key === "[" || e.key === "]"){ e.preventDefault(); e.stopImmediatePropagation(); HCPen.setWidth(HCPen.width() * (e.key === "]" ? 1.25 : 0.8)); }
       else if (e.key === "Escape" && (HCPen.pts || HCPen.poly)){ e.stopImmediatePropagation(); HCPen.pts = null; HCPen.poly = null; requestRender(); }
     }, true);
-    window.addEventListener("keyup", e => { if (HCPen.poly && (e.key === "Control" || e.key === "Meta")) HCPen.polyDone(); }, true);
+    window.addEventListener("keyup", e => { if (HCPen.poly && e.key === "Control") HCPen.polyDone(); }, true);
     window.addEventListener("blur", () => { if (HCPen.poly) HCPen.polyDone(); });
     const dw = window.drawWorld;
     window.drawWorld = function(ctx){ const r = dw.apply(this, arguments); try { HCPen.overlay(ctx); } catch(e){ console.warn(e); } return r; };
-    TOOL_HINTS.pen = "Paint copper that stays (a plane, like an etch-resist pen) · it takes the net it lands on and absorbs same-net traces · Ctrl/⌘+clicks = filled polygon (click inside to cut in, release to fill) · Fill / Erase menu (or Alt) erases · [ / ] size · Ctrl+Z undoes one stroke";
+    TOOL_HINTS.pen = "Paint copper that stays (a plane, like an etch-resist pen) · it takes the net it lands on and absorbs same-net traces · Ctrl+clicks = filled polygon (click inside to cut in, release to fill) · Fill / Erase menu (or Alt) erases · [ / ] size · Ctrl+Z undoes one stroke";
     const st = window.setTool;
     window.setTool = function(name){
       if (HCPen.poly && name !== "pen") HCPen.poly = null;
