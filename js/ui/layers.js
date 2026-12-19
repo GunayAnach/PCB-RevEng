@@ -16,7 +16,7 @@ UI.refreshLayerList = () => {
     card.innerHTML = `
       <div class="layer-head">
         <button class="vis" title="Show / hide">${l.visible ? "👁" : "—"}</button>
-        <div class="name" style="flex:0 1 auto;cursor:pointer;${(l.visible && !(View.sideOff||{})[l.side]) ? "" : "opacity:.5;text-decoration:line-through"}" data-tip="Click the name to hide / show this side: its photo AND its traces, painted copper and parts (the eye hides the photo only). Opacity still works." title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
+        <div class="name" style="flex:0 1 auto;cursor:pointer;${(l.visible && !(View.sideOff||{})[l.side]) ? "" : "opacity:.5;text-decoration:line-through"}" data-tip="Click the name to show ONLY this side (its photo, traces, copper and parts; the other side is hidden). Click it again for both sides. Clicking elsewhere on the card just selects it, so both sides can be overlaid with the opacity sliders; the eye hides / shows the photo only." title="${l.url ? "Hosted image — loaded live from "+escAttr(l.url)+" and NOT saved in the project" : escAttr(l.name)}">${l.url ? "🔗 " : ""}${escAttr(l.name)}</div>
         <span class="layer-pick" style="flex:1;align-self:stretch;min-width:12px;cursor:default" title="Click here (or anywhere on the card) to select this layer"></span>
         <button class="del" title="Remove layer" ${mpLock}>✕</button>
       </div>
@@ -30,14 +30,30 @@ UI.refreshLayerList = () => {
       <input type="range" class="op" min="0" max="100" value="${Math.round(l.opacity*100)}" title="Opacity">`;
     card.querySelector(".side-sel").value = l.side;
     card.querySelector(".name").addEventListener("click", (e)=>{
-      // the side name toggles the whole section: photo + that side's traces / planes / parts
+      // the name SOLOS this side: selects it, shows its photo + copper and the view of that side,
+      // hides the other side (photo + copper). Clicking the name of the soloed side again shows
+      // both again. The rest of the card only selects (both sides can stay on for overlaying).
       e.stopPropagation();
       View.sideOff = View.sideOff || {};
-      const on = !(l.visible && !View.sideOff[l.side]);
-      for (const x of State.layers) if (x.side === l.side) x.visible = on;
-      View.sideOff[l.side] = !on;
+      const others = State.layers.filter(x => x.side !== l.side && (x.side === "front" || x.side === "back"));
+      const solo = l.visible && !View.sideOff[l.side] && others.every(x => !x.visible) &&
+                   ["front", "back"].every(s => s === l.side || View.sideOff[s]);
+      if (solo){
+        for (const x of State.layers) x.visible = true;
+        View.sideOff = {};
+        UI.toast("Both sides shown · use the opacity sliders to blend");
+      } else {
+        for (const x of State.layers) x.visible = x.side === l.side || (x.side !== "front" && x.side !== "back" && x.visible);
+        if (l.opacity < 0.05) l.opacity = 1;
+        View.sideOff = {}; for (const s of ["front", "back"]) if (s !== l.side) View.sideOff[s] = true;
+        UI.activeLayerId = l.id;
+        UI.setDrawSide(l.side);
+        if (typeof toggleFlip === "function" && !View.split &&
+            ((l.side === "back" && !View.flip) || (l.side === "front" && View.flip))) toggleFlip();
+        if (typeof markDirty === "function") markDirty();
+        UI.toast((SIDE_LABELS[l.side] || l.side) + " only: its photo and copper · click the name again for both sides");
+      }
       UI.refreshLayerList(); requestRender();
-      UI.toast((SIDE_LABELS[l.side] || l.side) + (on ? " shown (photo and its copper)" : " hidden (photo and its copper)"));
     });
     card.addEventListener("click", (e)=>{
       if (e.target.closest("button,select,input,label")) return;
