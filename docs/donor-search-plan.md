@@ -16,20 +16,15 @@ Speed of entry comes first, accuracy second. A part is a box on the photo plus a
 - **Search index:** SQLite FTS in the container's `/data` volume. It is a cache, rebuilt from the folders (by mtime) and safe to delete.
 - **Container access:** `compose.yaml` gets a read-write bind of the Schematics folder at `/schematics`. Today only Business Projects is mounted, read-only.
 
-## Prerequisite: the Schematics sync
-Checked on 2026-12-20:
-- `/Volumes/AI-Models/OneDrive/Schematics` is **not in any rclone/SyncTray profile**. It is a one-off copy, last changed 2026-09-15.
-- That copy has 172 board folders (99 Laptops + 73 Macbooks).
-- `Laptops/MSI Pulse 15 B13V MS-15851 GN21-X6-A1` and `_tools/` are missing.
-
-Donor Search writes into these folders, so the folders must sync both ways before real data entry starts. Until then, work on a test board only.
-Options: a SyncTray bisync profile for `Onedrive:Schematics` like the other four (quick, but the same external-drive reliability issue), or the planned OneDrive-synced NAS on the server (preferred end state).
-The earlier rsync duplicate problem needs a root-cause look before rsync is reused. Do not run two writers (rclone bisync and rsync) on the same tree.
+## Schematics sync
+Since 2026-12-21, SyncTray profile `bb20696f` bisyncs `Onedrive:Schematics` with `/Volumes/AI-Models/OneDrive/Schematics` every 5 minutes.
+The first `--resync` found no folders that exist only in the old local copy (so nothing stale gets re-uploaded). Six newer folders come down from OneDrive, including MS-15851.
+Never run a second writer (rsync) on this tree. Categories: **Laptops** and **Macbooks** only.
 
 ## Daily routine (what the UI must make easy)
 1. **New board**: Donor tab ▸ *New board*. Enter or pick the category and model, then the board id. This creates the folder and an empty project.
 2. **Find docs** (Hermes): *Find schematic / boardview*. Hermes searches the web, lists candidates with sizes and sources, downloads only what you tick, and saves it into the folder.
-3. **Photos**: drop two photos, or upload from the phone through a QR code / LAN page into the open board.
+3. **Photos**: phone photos on white paper via a QR code / LAN upload page into the open board (or scans dropped into `photos/`; a scan's dpi gives the exact mm scale).
    - Auto-orient (EXIF), Auto-align back to front (existing `/api/align`), set the scale from the board width.
    - One button, *Looks right*, accepts the result.
 4. **Box entry** (new **Box** tool, key `B`). It is keyboard-first, for use at the microscope:
@@ -84,7 +79,6 @@ Parsed parts, pins and nets go into the index straight away, so a board with a b
    - package estimate from the photo crop using the board's mm scale;
    - MCP tools (`search_parts`, `show_part`, `add_part`) for the repair workbench in the handover.
 
-## Open questions for the user
-- Which server and NAS will hold the OneDrive-synced Schematics in the end? This decides the bind mount and whether the app runs next to the files or over the network.
-- Photos from the phone or from a camera on the Studio or laptop? (This decides whether the QR / LAN upload page is worth building in Phase 1.)
-- Category set: `Laptops`, `Macbooks`, `GPU`. Anything else (desktops, consoles)?
+## Photo capture
+Flatbed scan at 600 dpi is preferred: there is no perspective, the mm scale is exact from the dpi, and lighting is even. Package-size matching needs that.
+Phone on white paper is supported: the board-on-white outline gives the perspective correction.
