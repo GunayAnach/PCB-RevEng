@@ -71,6 +71,61 @@ const HCDonor = {
     }
     this.renderCurrent(); this.renderList();
   },
+  /* ---------- open the board folder on this PC (Windows Explorer / macOS Finder) ----------
+     Browsers cannot open local folders themselves, so the button calls the workbenchy-open:
+     URL scheme, which a tiny per-PC handler (tools/folder-opener) turns into Explorer/Finder.
+     The base path differs per PC, so it is kept in a cookie (and localStorage) of this browser. */
+  FOLDER_DEF: { win: "D:\\OneDrive\\Schematics", mac: "/Volumes/AI-Models/OneDrive/Schematics" },
+  folderBase(os){
+    const k = "wb_folder_" + os;
+    const m = document.cookie.match(new RegExp("(?:^|; )" + k + "=([^;]*)"));
+    if (m) { try { return decodeURIComponent(m[1]); } catch(_){} }
+    try { const v = localStorage.getItem("workbenchy." + k); if (v) return v; } catch(_){}
+    return this.FOLDER_DEF[os];
+  },
+  setFolderBase(os, v){
+    const k = "wb_folder_" + os; v = String(v || "").trim() || this.FOLDER_DEF[os];
+    document.cookie = k + "=" + encodeURIComponent(v) + "; max-age=" + 3600 * 24 * 365 * 5 + "; path=/; SameSite=Lax";
+    try { localStorage.setItem("workbenchy." + k, v); } catch(_){}
+  },
+  folderPath(board, os){
+    const base = this.folderBase(os).replace(/[\\/]+$/, ""), sep = os === "win" ? "\\" : "/";
+    return base + sep + board.split("/").join(sep);
+  },
+  thisOS(){ const u = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent; return /mac|iphone|ipad/i.test(u) ? "mac" : /win/i.test(u) ? "win" : ""; },
+  folderRow(board){
+    const win = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#00a4ef" d="M2 4.5l8.2-1.1v7.9H2zM11.2 3.2L22 1.7v9.6H11.2zM2 12.3h8.2v7.9L2 19.1zM11.2 12.3H22v9.6l-10.8-1.5z"/></svg>';
+    const mac = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 .1-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>';
+    const os = this.thisOS();
+    const b = (k, icon, name) => '<button class="tb-btn dn-folder' + (os === k ? " here" : "") + '" data-os="' + k + '" title="Open this board folder in ' + name + ':\n' + this.esc(this.folderPath(board, k)) + '\n(the path is also copied to the clipboard)">' + icon + " Open folder</button>";
+    return '<div class="dn-row dn-folders">' + b("win", win, "Windows Explorer") + b("mac", mac, "macOS Finder") +
+      '<button class="tb-btn" data-folder-set title="Set where the Schematics folder is on this PC (saved in this browser only, so each PC can differ)">⚙</button></div>' +
+      '<div class="dn-folder-set" hidden><label title="Schematics folder on Windows PCs using this browser">Windows <input data-base="win" value="' + this.esc(this.folderBase("win")) + '"></label>' +
+      '<label title="Schematics folder on Macs using this browser">Mac <input data-base="mac" value="' + this.esc(this.folderBase("mac")) + '"></label>' +
+      '<div class="dn-dim">Saved in this browser (cookie). First use on a PC needs the folder opener installed once: tools/folder-opener.</div></div>';
+  },
+  wireFolderRow(el, board){
+    el.querySelectorAll(".dn-folder").forEach(btn => btn.addEventListener("click", () => this.openFolder(board, btn.dataset.os)));
+    const set = el.querySelector(".dn-folder-set"), gear = el.querySelector("[data-folder-set]");
+    if (gear) gear.addEventListener("click", () => { set.hidden = !set.hidden; });
+    el.querySelectorAll("[data-base]").forEach(inp => inp.addEventListener("change", () => {
+      this.setFolderBase(inp.dataset.base, inp.value);
+      el.querySelectorAll(".dn-folder").forEach(btn => { btn.title = btn.title.replace(/:\n.*\n/, ":\n" + this.folderPath(board, btn.dataset.os) + "\n"); });
+      UI.toast((inp.dataset.base === "win" ? "Windows" : "Mac") + " folder saved for this browser");
+    }));
+  },
+  copyText(t){
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).catch(() => this.copyFallback(t));
+    this.copyFallback(t); return Promise.resolve();
+  },
+  copyFallback(t){ const ta = document.createElement("textarea"); ta.value = t; ta.style.cssText = "position:fixed;left:-9999px"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch(_){} ta.remove(); },
+  openFolder(board, os){
+    const path = this.folderPath(board, os);
+    this.copyText(path);
+    const a = document.createElement("a"); a.href = "workbenchy-open:" + encodeURIComponent(path); a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    UI.toast("Opening " + path + " · also copied to the clipboard. Nothing opened? Install the folder opener on this PC once (tools/folder-opener).");
+  },
   backBtn(){
     const b = document.getElementById('dn-back'); if (!b) return;
     const brd = (this.cur || this.inspected)?.board;
@@ -275,11 +330,12 @@ const HCDonor = {
     if (this.inspected && this.inspected.board!==this.cur?.board){
       const {board,info}=this.inspected;
       el.innerHTML='<div class="dn-h">'+this.esc(info.name)+' <span class="dn-dim">'+this.esc(info.category)+'</span></div>'+
-        '<div class="dn-row"><button class="tb-btn" id="dn-edit-inspected" title="Open this board’s donor project to edit photos and add or update parts">Edit donor board ▸</button></div>'+
+        this.folderRow(board)+'<div class="dn-row"><button class="tb-btn" id="dn-edit-inspected" title="Open this board’s donor project to edit photos and add or update parts">Edit donor board ▸</button></div>'+
         '<div class="dn-sub">Files and parts</div><div class="dn-dim">'+info.boardviews.length+' boardview file(s) · '+info.pdfs+' schematic PDF(s) · '+info.parts+' catalogued part(s)</div>'+
         '<div class="dn-sub">Board photos</div><div class="dn-photos">'+['top','bottom'].map(key=>info.photos[key]?'<div class="dn-ph"><img src="'+this.fileUrl(board,info.photos[key],400)+'" alt="'+key+'"></div>':'<div class="dn-noph">No '+key+' photo</div>').join('')+'</div>'+
         '<p class="dn-dim">Inspection does not overwrite your open editor project.</p><div id="dn-selection"></div>';
       el.querySelector('#dn-edit-inspected').addEventListener('click',()=>this.open(board));
+      this.wireFolderRow(el,board);
       this.renderInspectionSelection();
       return;
     }
@@ -288,6 +344,7 @@ const HCDonor = {
     const upUrl = location.origin + location.pathname.replace(/[^/]*$/, "") + "donor-upload.html?board=" + encodeURIComponent(this.cur.board);
     el.innerHTML =
       '<div class="dn-h">' + this.esc(i.name) + ' <span class="dn-dim">' + this.esc(i.category) + "</span></div>" +
+      this.folderRow(this.cur.board) +
       '<div class="dn-row"><button class="tb-btn" id="dn-go-edit" title="Back to the photos to draw boxes (Box tool: B)">Draw parts ▸</button> ' +
       '<button class="tb-btn" id="dn-find-docs" title="Ask Hermes (room chat) to look for a schematic / boardview for this board and list what it finds before downloading">Find schematic / boardview</button>' +
       '<button class="tb-btn" id="dn-inspect" title="Open the boardview and schematic side by side without changing the board">Inspect board ▸</button></div>' +
@@ -303,6 +360,7 @@ const HCDonor = {
     el.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => { if (inp.files[0]) this.uploadPhoto(inp.dataset.side, inp.files[0]); }));
     el.querySelector("#dn-go-edit").addEventListener("click", () => { EditorTabs.show("visual"); setTool("box"); });
     el.querySelector("#dn-find-docs").addEventListener("click", () => this.askDocs());
+    this.wireFolderRow(el, this.cur.board);
     el.querySelector("#dn-inspect").addEventListener("click", () => {
       this.setInspected(this.cur.board,this.cur.info); document.getElementById('dn-inspector').focus();
     });
@@ -342,7 +400,7 @@ const HCDonor = {
         '<table class="dn-tbl"><tr><th></th><th>Board</th><th>Ref</th><th>Marking</th><th>MPN</th><th>Pkg</th><th>Side</th><th>Note</th></tr>' +
         j.results.map(r => '<tr data-board="' + this.esc(r.board) + '" data-ref="' + this.esc(r.ref) + '"><td class="dn-score" title="match score">' + (r.score >= 100 ? "●" : r.score >= 80 ? "◐" : "○") + "</td><td>" + this.esc(r.boardName) + (r.donor ? ' <span class="dn-chip donor">DONOR</span>' : "") + "</td><td>" +
           this.esc(r.ref) + "</td><td>" + this.esc(r.marking) + "</td><td>" + this.esc(r.mpn) + "</td><td>" + this.esc(r.package) + "</td><td>" + (r.side === "back" ? "bottom" : "top") + "</td><td>" + this.esc(r.note) + "</td></tr>").join("") + "</table>";
-      el.querySelectorAll("tr[data-board]").forEach(tr => tr.addEventListener("click", () => this.inspect(tr.dataset.board, tr.dataset.ref)));
+      el.querySelectorAll("tr[data-board]").forEach(tr => tr.addEventListener("click", () => String(getSelection()) || this.inspect(tr.dataset.board, tr.dataset.ref)));
     } catch(e){ el.innerHTML = '<div class="dn-empty">Search failed: ' + this.esc(e.message) + "</div>"; }
   },
   focus(ref){
@@ -388,6 +446,8 @@ const HCDonor = {
 .dn-tbl td{padding:3px 5px;border-bottom:1px solid #202731}.dn-tbl tr[data-ref]{cursor:pointer}.dn-tbl tr[data-ref]:hover td{background:#1d2530}
 #dn-results{overflow:auto;flex:1}.dn-score{color:#ffb648}
 #dn-search{font-size:16px;padding:8px 10px!important;width:100%;box-sizing:border-box}
+.dn-folders .tb-btn{display:inline-flex;align-items:center;gap:5px}.dn-folder.here{border-color:#4da3ff!important;box-shadow:0 0 0 1px #4da3ff inset}
+.dn-folder-set{display:flex;flex-direction:column;gap:4px;margin:4px 0 8px}.dn-folder-set label{display:flex;gap:6px;align-items:center}.dn-folder-set input{flex:1;min-width:0}
 .dn-back{background:#4a3a14!important;color:#ffd27a!important;border-color:#8a6a20!important;font-weight:600;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
 .dn-save{font-size:12px;padding:2px 8px;border-radius:10px;background:#1f3326;color:#9ff0c1;cursor:pointer;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}.dn-save.err{background:#4a1d1d;color:#ffb3b3}
 #hc-box-card{position:fixed;z-index:9000;background:#1b2129;border:1px solid #ffb648;border-radius:8px;padding:8px;box-shadow:0 6px 24px #0009;width:250px;font-size:12px;color:#dfe6ee}
@@ -449,7 +509,8 @@ const HCDonor = {
     g("dn-filter").addEventListener("input", e => { this.filter = e.target.value; this.renderList(); });
     g("dn-cat").addEventListener("change", e => { this.cat = e.target.value; this.renderList(); });
     g("dn-state").addEventListener("change", e => { this.state = e.target.value; this.renderList(); });
-    g("dn-boards").addEventListener("click", e => { const b = e.target.closest(".dn-board"); if (b) void this.inspect(b.dataset.board); });
+    g("dn-boards").addEventListener("click", e => { if (String(getSelection())) return;   // drag-selecting text is not a click
+      const b = e.target.closest(".dn-board"); if (b) void this.inspect(b.dataset.board); });
     window.addEventListener('message',e=>{
       const d=e.data;
       if(e.origin!==location.origin||e.source!==g('dn-inspector').contentWindow||!d||d.kind!=='wb-inspect-selection'||d.board!==this.inspected?.board)return;
