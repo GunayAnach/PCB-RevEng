@@ -817,6 +817,7 @@ function _serializeLayer(l){
     // hosted (URL) layers persist only their link, never the bytes; uploaded layers
     // persist their dataURL as before
     id:l.id, name:l.name, side:l.side,
+    ...(l.donorSide==="top" || l.donorSide==="bottom" ? {donorSide:l.donorSide} : {}),
     dataURL: l.url ? "" : l.dataURL, url: l.url || null, imageRev: l.imageRev || null,
     visible:l.visible,
     opacity:l.opacity, tx:l.tx, ty:l.ty, scale:l.scale, rot:l.rot,

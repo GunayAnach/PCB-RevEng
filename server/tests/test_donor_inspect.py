@@ -38,16 +38,20 @@ class DonorInspectTest(unittest.TestCase):
         (self.folder / "board.brd").write_bytes(b"\r\r\n".join([
             b"200", b"BRDOUT: 3 100 50", b"0 0", b"100 0", b"100 50", b"",
             b"NETS: 2", b"1 +VIN", b"2 ", b"PARTS: 2",
-            b"U1 10 10 30 20 0 1", b"J2 30 20 40 30 2 2", b"PINS: 3",
+            b"U1 10 10 30 20 0 1", b"J2 40 17 30 30 2 2", b"PINS: 3",
             b"10 10 1 1", b"20 20 2 0", b"35 21 1 2", b"NAILS: 0", b"",
         ]))
         response = self.get("board", file="board.brd")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), {
             "format": "brd2", "outline": [[0, 0], [100, 0], [100, 50]], "pads": [
-                {"x": 10, "y": 10, "ref": "U1", "pin": "1", "net": "+VIN", "netId": 1, "side": "top"},
-                {"x": 20, "y": 30, "ref": "U1", "pin": "2", "net": None, "netId": 2, "side": "both"},
-                {"x": 35, "y": 29, "ref": "J2", "pin": "1", "net": "+VIN", "netId": 1, "side": "bottom"},
+                {"x": 10, "y": 10, "ref": "U1", "pin": "1", "ordinalFirst": True, "net": "+VIN", "netId": 1, "side": "top"},
+                {"x": 20, "y": 30, "ref": "U1", "pin": "2", "ordinalFirst": False, "net": None, "netId": 2, "side": "both"},
+                {"x": 35, "y": 29, "ref": "J2", "pin": "1", "ordinalFirst": True, "net": "+VIN", "netId": 1, "side": "bottom"},
+            ],
+            "components": [
+                {"ref": "U1", "side": "top", "bounds": [10, 10, 30, 20], "inferred": False},
+                {"ref": "J2", "side": "bottom", "bounds": [30, 20, 40, 33], "inferred": False},
             ],
         })
 
@@ -70,17 +74,22 @@ class DonorInspectTest(unittest.TestCase):
 
     def test_test_link_uses_explicit_net_or_unambiguous_probe(self):
         (self.folder / "test.brd").write_text(
-            "str_length:\n100\nvar_data:\n3 2 3 2\nFormat:\n0 0\n100 0\n100 50\n"
-            "Pins1:\nU1 5 2\nJ2 10 3\nPins2:\n15 25 80 1 RESET\n30 12 81 1\n38 7 -99 2\n"
+            "str_length:\n100\nvar_data:\n3 3 3 2\nFormat:\n0 0\n100 0\n100 50\n"
+            "Pins1:\nU1 5 2\nJ2 10 3\nU3 0 3\nPins2:\n15 25 80 1 RESET\n30 12 81 1\n38 7 -99 2\n"
             "Nails:\n80 15 25 1 OTHER\n81 30 12 1 RESET\n"
         )
         response = self.get("board", file="test.brd")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), {"format": "test_link", "outline": [[0, 0], [100, 0], [100, 50]],
             "pads": [
-                {"x": 15, "y": 25, "ref": "U1", "pin": "1", "side": "top", "net": "RESET"},
-                {"x": 30, "y": 12, "ref": "U1", "pin": "2", "side": "top", "net": "RESET"},
-                {"x": 38, "y": 7, "ref": "J2", "pin": "1", "side": "bottom", "net": None},
+                {"x": 15, "y": 25, "ref": "U1", "pin": "1", "ordinalFirst": True, "side": "top", "net": "RESET"},
+                {"x": 30, "y": 12, "ref": "U1", "pin": "2", "ordinalFirst": False, "side": "top", "net": "RESET"},
+                {"x": 38, "y": 7, "ref": "J2", "pin": "1", "ordinalFirst": True, "side": "bottom", "net": None},
+            ],
+            "components": [
+                {"ref": "U1", "side": "top", "bounds": [15, 12, 30, 25], "inferred": True},
+                {"ref": "J2", "side": "bottom", "bounds": [38, 7, 38, 7], "inferred": True},
+                {"ref": "U3", "side": "both", "bounds": None, "inferred": True},
             ],
         })
 
@@ -161,6 +170,31 @@ class DonorInspectRealFileTest(unittest.TestCase):
     def get(self, route, **params):
         return self.client.get("/api/donor/inspect/" + route, params=params)
 
+    def test_acer_poseidon_donor_preserves_source_corners_and_pad_order(self):
+        board = "Laptops/Acer Aspire VN7-571 Poseidon 14204 840M - DONOR"
+        file = "Acer VN7-571G WISTRON Hades 840M 14205-1.brd"
+        response = self.get("board", board=board, file=file)
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        data = response.json()
+        self.assertEqual(data["format"], "brd2")
+        self.assertEqual(data["outline"], [[0, 0], [9569, 0], [9569, 6586], [0, 6586], [0, 0]])
+        self.assertNotIn("cutouts", data)
+        self.assertEqual(len(data["components"]), 1757)
+        self.assertEqual(len(data["pads"]), 7887)
+        self.assertEqual(sum(pad["ordinalFirst"] for pad in data["pads"]), 1757)
+        components = {c["ref"]: c for c in data["components"]}
+        self.assertEqual(components["EU3404"], {
+            "ref": "EU3404", "side": "bottom", "bounds": [8390, 2483, 8428, 2561], "inferred": False,
+        })
+        self.assertEqual(components["PU4201"], {
+            "ref": "PU4201", "side": "top", "bounds": [8326, 4830, 8402, 4963], "inferred": False,
+        })
+        self.assertEqual(components["D2601"]["bounds"], [1024, 3622, 1114, 3622])
+        self.assertEqual(data["pads"][0], {
+            "ref": "EU3404", "pin": "1", "ordinalFirst": True, "x": 8428, "y": 2483,
+            "net": "USB_CON_PN3", "netId": 729, "side": "bottom",
+        })
+
     def test_hp_omen_same_net_membership_matches_plain_boardview(self):
         board, file = "Laptops/HP Omen 15-ek0049 DA0G3EMBCD0", "DA0G3EMBCD0 G3EA.brd"
         files = self.get("files", board=board)
@@ -181,7 +215,8 @@ class DonorInspectRealFileTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text[:500])
         self.assertEqual(len(response.json()["pads"]), 5)
         self.assertEqual(response.json()["pads"][0], {
-            "ref": "U11", "pin": "1", "x": 443, "y": 4742, "net": "U11_OUT", "netId": 2, "side": "bottom",
+            "ref": "U11", "pin": "1", "ordinalFirst": True, "x": 443, "y": 4742,
+            "net": "U11_OUT", "netId": 2, "side": "bottom",
         })
 
     def test_macbook_schematic_streams_but_unsupported_boardview_does_not(self):

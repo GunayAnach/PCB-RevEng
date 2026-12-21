@@ -88,19 +88,27 @@ def _parse_brd2(lines, start):
     parts = []
     for row in part_rows:
         ref, x1, y1, x2, y2, first, side = _fields(row, 7, "PARTS")
-        *_, start_pin, _ = map(_integer, (x1, y1, x2, y2, first, side))
-        parts.append((_label(ref), start_pin))
+        x1, y1, x2, y2, first, side = map(_integer, (x1, y1, x2, y2, first, side))
+        # BRD2 stores the PARTS corners in the mounting side's frame. Only
+        # bottom component bounds are flipped (distinct from the pad rule).
+        if side == 2:
+            y1, y2 = height - y1, height - y2
+        parts.append((first, {
+            "ref": _label(ref), "side": _SIDES.get(side, "both"),
+            "bounds": [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)],
+            "inferred": False,
+        }))
 
     pin_rows, _ = section("PINS:")
     if pos < len(lines):
         section("NAILS:")  # probe points are not component pads
     if pos != len(lines):
         raise MalformedBoard("unexpected rows after PINS/NAILS")
-    if pin_rows and (not parts or parts[0][1] != 0):
+    if pin_rows and (not parts or parts[0][0] != 0):
         raise MalformedBoard("pins without an owning part")
     pads = []
-    ends = [first for _, first in parts[1:]] + [len(pin_rows)]
-    for (ref, first), end in zip(parts, ends):
+    ends = [first for first, _ in parts[1:]] + [len(pin_rows)]
+    for (first, component), end in zip(parts, ends):
         if not 0 <= first <= end <= len(pin_rows):
             raise MalformedBoard("invalid PARTS pin offsets")
         for index in range(first, end):
@@ -110,15 +118,19 @@ def _parse_brd2(lines, start):
             # BRD2 gives non-top pins in the opposite Y frame. Normalize all
             # pads to a single board frame; the viewer may then mirror a view.
             pad = _pad(x, y if side == 1 else height - y,
-                       ref, index - first + 1, nets[net_id], _SIDES[side])
+                       component["ref"], index - first + 1, nets[net_id], _SIDES[side])
             if net_id:
                 pad["netId"] = net_id
             pads.append(pad)
-    return {"format": "brd2", "outline": outline, "pads": pads}
+    return {"format": "brd2", "outline": outline, "pads": pads,
+            "components": [component for _, component in parts]}
 
 
-def _pad(x, y, ref, pin, net, side):
-    return {"x": x, "y": y, "ref": ref, "pin": str(pin), "net": net, "side": side}
+def _pad(x, y, ref, ordinal, net, side):
+    # Neither plain-text pin record contains an actual package pin label.
+    # Keep the legacy numeric string but expose file order, not physical pin 1.
+    return {"x": x, "y": y, "ref": ref, "pin": str(ordinal),
+            "ordinalFirst": ordinal == 1, "net": net, "side": side}
 
 
 def _parse_test_link(lines):
@@ -163,6 +175,7 @@ def _parse_test_link(lines):
         raise MalformedBoard("unexpected rows after Pins/Nails")
 
     pads = []
+    components = []
     first = 0
     for owner, row in enumerate(part_rows, start=1):
         fields = row.split(maxsplit=3)
@@ -173,6 +186,7 @@ def _parse_test_link(lines):
         if flags < 0 or not first <= end <= n_pins:
             raise MalformedBoard("invalid Parts flags or pin offsets")
         side = "top" if flags == 1 or 4 <= flags < 8 else "bottom" if flags == 2 or flags >= 8 else "both"
+        bounds = None
         for index in range(first, end):
             fields = pin_rows[index].split(maxsplit=4)
             if len(fields) < 4:
@@ -182,10 +196,17 @@ def _parse_test_link(lines):
                 raise MalformedBoard("part offsets and pin owners disagree")
             net = _label(fields[4]) if len(fields) == 5 else by_probe.get(probe)
             pads.append(_pad(x, y, ref, index - first + 1, net, side))
+            # Test Link supplies no part corners; use only its pad centers.
+            if bounds is None:
+                bounds = [x, y, x, y]
+            else:
+                x1, y1, x2, y2 = bounds
+                bounds[:] = [min(x1, x), min(y1, y), max(x2, x), max(y2, y)]
+        components.append({"ref": ref, "side": side, "bounds": bounds, "inferred": True})
         first = end
     if first != n_pins:
         raise MalformedBoard("pins without an owning part")
-    return {"format": "test_link", "outline": outline, "pads": pads}
+    return {"format": "test_link", "outline": outline, "pads": pads, "components": components}
 
 
 def parse(raw):

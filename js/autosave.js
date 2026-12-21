@@ -247,6 +247,7 @@ function updateSaveStatus(saving){
 
 /* first launch with an empty cache: ask the user to start fresh or load the sample */
 function showWelcome(overlay, ltext){
+  if (new URLSearchParams(location.search).get('view')==='donor') return;
   const dlg = document.getElementById("welcome-dialog");
   if (!dlg){ return; }
   const newBtn = document.getElementById("welcome-new");

@@ -10,14 +10,15 @@
 "use strict";
 
 const HCDonor = {
-  cur: null,                 // { board:"Laptops/<folder>", info }
-  dirty: false, saving: false, lastSave: 0, saveErr: null,
+  cur: null,                 // editable donor project, distinct from inspection
+  inspected: null, inspectSelection: null, inspectRevision: 0, inspectResumed: false,
+  dirty: false, saving: false, pendingSave: null, opening: false, lastSave: 0, saveErr: null,
   boards: [], filter: "", cat: "all", state: "all",
   LAYER_MAX: 8192,
 
   esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); },
   api(path, opts){ return fetch(path, opts).then(async r => {
-    if (!r.ok){ let m = r.status + ""; try { const j = await r.json(); m = j.detail || j.error || m; } catch(e){} throw new Error(m); }
+    if (!r.ok){ let m = r.status + ""; try { const j = await r.json(); m = j.detail || j.error || m; } catch(e){} const error=new Error(m); error.status=r.status; throw error; }
     return r; }); },
   fileUrl(board, path, max){ return "api/donor/file?board=" + encodeURIComponent(board) + "&path=" + encodeURIComponent(path) + (max ? "&max=" + max : ""); },
 
@@ -39,7 +40,7 @@ const HCDonor = {
       (this.state === "all" || (this.state === "nophotos" && !(b.photos.top && b.photos.bottom)) ||
        (this.state === "noparts" && !b.parts) || (this.state === "donor" && b.donor) || (this.state === "bv" && b.boardviews.length)));
     const chip = (on, label, tip) => '<span class="dn-chip' + (on ? " on" : "") + '" title="' + this.esc(tip) + '">' + label + "</span>";
-    el.innerHTML = rows.map(b => '<div class="dn-board' + (this.cur && this.cur.board === b.board ? " cur" : "") + '" data-board="' + this.esc(b.board) + '">' +
+    el.innerHTML = rows.map(b => '<div class="dn-board' + ((this.inspected || this.cur)?.board === b.board ? " cur" : "") + '" data-board="' + this.esc(b.board) + '">' +
       '<div class="dn-bname">' + this.esc(b.name) + '</div><div class="dn-chips">' +
       '<span class="dn-cat">' + (b.category === "Macbooks" ? "Mac" : "Laptop") + "</span>" +
       chip(b.boardviews.length, "BV", b.boardviews.length ? "Boardview: " + b.boardviews.join(", ") : "No boardview file") +
@@ -52,19 +53,86 @@ const HCDonor = {
   },
 
   /* ---------- open / new ---------- */
+  setInspected(board,info){
+    if(this.inspected?.board!==board)this.inspectSelection=null;
+    this.inspected={board,info};
+    try { sessionStorage.setItem('workbenchy.donor.last',board); } catch(_){}
+    const currentUrl=new URL(location.href);
+    if(currentUrl.searchParams.get('view')==='donor'&&currentUrl.searchParams.get('board')!==board){
+      currentUrl.searchParams.set('board',board); history.replaceState(history.state,'',currentUrl.href);
+    }
+    const frame=document.getElementById('dn-inspector');
+    if (frame && frame.dataset.board!==board){
+      const url=new URL('board-inspect.html',location.href);
+      url.searchParams.set('board',board); url.searchParams.set('embed','1');
+      frame.dataset.board=board; frame.src=url.href; frame.hidden=false;
+      document.getElementById('dn-inspector-empty').hidden=true;
+    }
+    this.renderCurrent(); this.renderList();
+  },
+  async inspect(board){
+    if (!/^(Laptops|Macbooks)\/[^/]+$/.test(board||'')) return;
+    const revision=++this.inspectRevision;
+    if (this.inspected?.board===board){ this.renderCurrent(); return; }
+    try {
+      const info=await(await this.api('api/donor/board?board='+encodeURIComponent(board))).json();
+      if (revision===this.inspectRevision) this.setInspected(board,info);
+    } catch(e){ if (revision===this.inspectRevision) UI.toast('Cannot inspect board: '+e.message); }
+  },
   async open(board, focusRef){
-    if (this.cur && this.cur.board === board){ EditorTabs.show("visual"); if (focusRef) this.focus(focusRef); return; }
-    await this.flush();
+    if(this.opening)return false;
+    this.opening=true;
+    try {return await this.openChecked(board,focusRef);} finally {this.opening=false;}
+  },
+  validateProject(doc){
+    const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+    if(!record(doc)||doc.app!=='pcb-reveng'||(doc.boards!=null&&!Array.isArray(doc.boards)))throw new Error('Unexpected project file format');
+    const pages=doc.boards??[doc];
+    for(const page of pages){
+      if(!record(page))throw new Error('Invalid board record in project');
+      for(const field of ['components','layers','vias','traces','notes','schWires','schLabels','hcOutline','hcPours']){
+        if(page[field]!=null&&!Array.isArray(page[field]))throw new Error('Invalid '+field+' in project');
+      }
+      for(const field of ['components','layers'])if(page[field]?.some(x=>!record(x)))throw new Error('Invalid '+field+' entry in project');
+    }
+  },
+  async openChecked(board,focusRef){
+    if (this.cur && this.cur.board === board){
+      await this.syncPhotoLayers({missingOnly:true});
+      EditorTabs.show("visual");if(focusRef)this.focus(focusRef);return;
+    }
+    if (!await this.flush()){ UI.toast('The current donor project could not be saved. It is still open; retry before switching.');return false; }
     if (!this.cur && State.components.length + State.layers.length > 0 &&
         !confirm("Open " + board + "? The board now on screen is not a Donor board folder; save it first if you need it (Project ▸ Save).")) return;
     let info; try { info = await (await this.api("api/donor/board?board=" + encodeURIComponent(board))).json(); }
     catch(e){ UI.toast("Cannot open " + board + ": " + e.message); return; }
     let proj = null;
-    try { proj = await (await this.api("api/donor/project?board=" + encodeURIComponent(board))).text(); } catch(e){ proj = null; }
+    try {
+      proj = await (await this.api("api/donor/project?board=" + encodeURIComponent(board))).text();
+      this.validateProject(JSON.parse(proj));
+    } catch(e){
+      if(e.status!==404||e.message!=='no project yet'){UI.toast('Cannot read donor project: '+e.message+'; the current editor was not replaced.');return false;}
+    }
     if (typeof Autosave !== "undefined" && Autosave.pendingWrite) await Autosave.pendingWrite;
+    if(!await this.flush()||this.dirty){ UI.toast('The current donor project has unsaved changes. Retry before switching.');return false; }
+    const previous=this.cur;
+    let snapshot=null;
+    if(proj){
+      try {snapshot={project:serializeProject(),undo:Undo.stack.slice(),redo:Undo.redo.slice()};}
+      catch(e){UI.toast('Could not preserve the open editor; board switch cancelled.');return false;}
+    }
     this.cur = null;                       // no folder saves while we swap the board
+    this.dirty=false;
     if (proj){
-      await new Promise((res, rej) => { try { loadProject(proj, res); } catch(e){ rej(e); } }).catch(e => { UI.toast("Project file is damaged: " + e.message); });
+      try { await new Promise((res, rej) => { try { loadProject(proj, res); } catch(e){ rej(e); } }); }
+      catch(e){
+        try {
+          await new Promise((res,rej)=>{try {loadProject(snapshot.project,res);} catch(err){rej(err);}});
+          Undo.stack.push(...snapshot.undo);Undo.redo.push(...snapshot.redo);this.cur=previous;
+          UI.toast('Project could not be loaded. The previous editor was restored; no donor files were overwritten.');
+        } catch(_){UI.toast('Project could not be loaded. No donor files were overwritten; reopen your previous board to recover it.');}
+        this.status();return false;
+      }
     } else {
       resetProject(); UI.select(null); UI.activeLayerId = null;
       if (typeof projSetActive === "function") projSetActive(null);
@@ -72,8 +140,12 @@ const HCDonor = {
       UI.refreshLayerList(); UI.refreshNets(); requestRender();
     }
     this.cur = { board, info };
-    if (!proj) await this.syncPhotoLayers();
-    this.dirty = !proj; this.saveErr = null;
+    this.dirty = !proj && !Object.values(info.photos || {}).some(Boolean); this.saveErr = null;
+    ++this.inspectRevision; this.setInspected(board,info);
+    // A photo may have failed to download when an older project was saved.
+    // Retry missing folder-backed layers on open, but do not replace an
+    // already-aligned layer whose source intentionally differs.
+    await this.syncPhotoLayers({missingOnly: Boolean(proj)});
     this.renderCurrent(); this.renderList(); this.status();
     EditorTabs.show("visual");
     if (focusRef) setTimeout(() => this.focus(focusRef), 400);
@@ -95,17 +167,22 @@ const HCDonor = {
   },
 
   /* photos/top & photos/bottom → URL layers (front / back), fixed working size */
-  async syncPhotoLayers(){
+  async syncPhotoLayers({missingOnly=false}={}){
     if (!this.cur) return;
-    const info = this.cur.info, made = [];
+    const current=this.cur, info = current.info, made = [];
     for (const [side, key] of [["front", "top"], ["back", "bottom"]]){
+      if(this.cur!==current)return made;
       const rel = info.photos[key]; if (!rel) continue;
-      const url = this.fileUrl(this.cur.board, rel, this.LAYER_MAX);
-      const old = State.layers.find(l => l.donorSide === key);
-      if (old && old.url === url) continue;
+      const url = this.fileUrl(current.board, rel, this.LAYER_MAX);
+      const old = State.layers.find(l => l.donorSide === key || l.url === url);
+      if (old && old.url === url){
+        old.donorSide=key;
+        if((old.img?.naturalWidth??old.img?.width)>0)continue;
+      } else if(old && missingOnly)continue;
       const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
+      if(this.cur!==current)return made;
       if (!img){ UI.toast("Could not load the " + key + " photo"); continue; }
-      if (old){ old.img = img; old.url = url; old.pxW = img.width; old.pxH = img.height; old.tiles = null; continue; }
+      if (old){ old.img = img; old.url = url; old.pxW = img.width; old.pxH = img.height; old.tiles = null; made.push(key);continue; }
       const l = addLayerFromImage(img, key, "", url);
       l.side = side; l.donorSide = key; l.mirror = side === "back"; l.opacity = side === "front" ? 1 : 0.6;
       if (side === "back"){ const f = State.layers.find(x => x.donorSide === "top"); if (f){ l.tx = f.tx; l.ty = f.ty; l.scale = f.scale; } l.visible = !f; }
@@ -129,7 +206,7 @@ const HCDonor = {
     } catch(e){ if (msg) msg.textContent = "Upload failed: " + e.message; }
   },
   async pollPhotos(){          // phone uploads arrive while the board is open
-    if (!this.cur || EditorTabs.current !== "donor") return;
+    if (!this.cur || this.opening || EditorTabs.current !== "donor") return;
     try {
       const info = await (await this.api("api/donor/board?board=" + encodeURIComponent(this.cur.board))).json();
       const changed = ["top", "bottom"].some(k => info.photos[k] !== this.cur.info.photos[k]);
@@ -141,15 +218,20 @@ const HCDonor = {
 
   /* ---------- save to the folder ---------- */
   async flush(){
-    if (!this.cur || !this.dirty || this.saving) return;
+    if(this.pendingSave)return this.pendingSave;
+    if (!this.cur || !this.dirty) return true;
     this.saving = true; this.dirty = false;
     const board = this.cur.board;
-    try {
-      const r = await (await this.api("api/donor/project?board=" + encodeURIComponent(board), { method: "PUT", headers: { "Content-Type": "application/json" }, body: serializeProject() })).json();
-      this.lastSave = Date.now(); this.saveErr = null;
-      const b = this.boards.find(x => x.board === board); if (b) b.parts = r.parts;
-    } catch(e){ this.saveErr = e.message; this.dirty = true; }
-    this.saving = false; this.status();
+    this.pendingSave=Promise.resolve().then(async()=>{
+      try {
+        const r = await (await this.api("api/donor/project?board=" + encodeURIComponent(board), { method: "PUT", headers: { "Content-Type": "application/json" }, body: serializeProject() })).json();
+        this.lastSave = Date.now(); this.saveErr = null;
+        const b = this.boards.find(x => x.board === board); if (b) b.parts = r.parts;
+        return true;
+      } catch(e){ this.saveErr = e.message; this.dirty = true; return false; }
+      finally {this.saving = false; this.pendingSave=null; this.status();}
+    });
+    return this.pendingSave;
   },
   status(){
     const el = document.getElementById("dn-save"); if (!el) return;
@@ -162,8 +244,37 @@ const HCDonor = {
   },
 
   /* ---------- current board panel ---------- */
+  renderInspectionSelection(){
+    const host=document.getElementById('dn-selection'); if(!host)return;
+    const current=this.inspectSelection, heading=document.createElement('div'), info=document.createElement('p');
+    heading.className='dn-sub';heading.textContent='Boardview selection'; info.className='dn-dim';
+    if(!current?.ref){info.textContent='Click a component or pad in the boardview.';host.replaceChildren(heading,info);return;}
+    info.textContent=[current.ref+(current.pin?'.'+current.pin:''),current.net,current.count?`${current.count} pad(s)`:null].filter(Boolean).join(' · ');
+    const edit=document.createElement('button');edit.className='tb-btn';edit.textContent='Edit part in donor project ▸';
+    edit.title='Update an existing donor part, or open the Box tool to locate a new part on the board photo';
+    edit.onclick=async()=>{
+      await this.open(current.board);
+      if(this.cur?.board!==current.board)return;
+      const box=this.boxes().find(c=>String(c.ref).toUpperCase()===current.ref.toUpperCase());
+      EditorTabs.show('visual');setTool('box');
+      if(box){ this.focus(box.ref); HCBox.openCard(box,null,window.innerWidth*.5,window.innerHeight*.35); }
+      else UI.toast('No donor box for '+current.ref+' yet. Draw a box on its photo to add markings or notes.');
+    };
+    host.replaceChildren(heading,info,edit);
+  },
   renderCurrent(){
     const el = document.getElementById("dn-current"); if (!el) return;
+    if (this.inspected && this.inspected.board!==this.cur?.board){
+      const {board,info}=this.inspected;
+      el.innerHTML='<div class="dn-h">'+this.esc(info.name)+' <span class="dn-dim">'+this.esc(info.category)+'</span></div>'+
+        '<div class="dn-row"><button class="tb-btn" id="dn-edit-inspected" title="Open this board’s donor project to edit photos and add or update parts">Edit donor board ▸</button></div>'+
+        '<div class="dn-sub">Files and parts</div><div class="dn-dim">'+info.boardviews.length+' boardview file(s) · '+info.pdfs+' schematic PDF(s) · '+info.parts+' catalogued part(s)</div>'+
+        '<div class="dn-sub">Board photos</div><div class="dn-photos">'+['top','bottom'].map(key=>info.photos[key]?'<div class="dn-ph"><img src="'+this.fileUrl(board,info.photos[key],400)+'" alt="'+key+'"></div>':'<div class="dn-noph">No '+key+' photo</div>').join('')+'</div>'+
+        '<p class="dn-dim">Inspection does not overwrite your open editor project.</p><div id="dn-selection"></div>';
+      el.querySelector('#dn-edit-inspected').addEventListener('click',()=>this.open(board));
+      this.renderInspectionSelection();
+      return;
+    }
     if (!this.cur){ el.innerHTML = '<div class="dn-empty">No board open. Pick one on the left, or create a new one.</div>'; return; }
     const i = this.cur.info, ph = i.photos;
     const upUrl = location.origin + location.pathname.replace(/[^/]*$/, "") + "donor-upload.html?board=" + encodeURIComponent(this.cur.board);
@@ -180,15 +291,14 @@ const HCDonor = {
       '<div class="dn-qr"><img src="api/donor/qr.svg?url=' + encodeURIComponent(upUrl) + '" alt="QR" title="Scan with the phone camera: opens an upload page for this board"><div class="dn-dim">Phone: scan to upload.<br>Photos appear here by themselves.</div></div></div>' +
       '<div id="dn-photo-msg" class="dn-dim"></div>' +
       (i.boardviews.length ? '<div class="dn-sub">Boardview</div><div class="dn-dim">' + i.boardviews.map(x => this.esc(x)).join("<br>") + "</div>" : "") +
-      '<div class="dn-sub">Parts on this board</div><div id="dn-parts"></div>';
+      '<div id="dn-selection"></div><div class="dn-sub">Parts on this board</div><div id="dn-parts"></div>';
     el.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => { if (inp.files[0]) this.uploadPhoto(inp.dataset.side, inp.files[0]); }));
     el.querySelector("#dn-go-edit").addEventListener("click", () => { EditorTabs.show("visual"); setTool("box"); });
     el.querySelector("#dn-find-docs").addEventListener("click", () => this.askDocs());
     el.querySelector("#dn-inspect").addEventListener("click", () => {
-      const url = new URL("board-inspect.html", location.href);
-      url.searchParams.set("board", this.cur.board);
-      window.open(url, "_blank", "noopener");
+      this.setInspected(this.cur.board,this.cur.info); document.getElementById('dn-inspector').focus();
     });
+    this.renderInspectionSelection();
     this.renderParts();
   },
   boxes(){ return State.components.filter(c => c.fpParams && c.fpParams.box); },
@@ -247,9 +357,14 @@ const HCDonor = {
     css.textContent = `
 #donor-pane{flex:1 1 auto;min-height:0;display:flex;gap:10px;padding:10px;overflow:hidden;background:var(--bg,#14181e);color:var(--fg,#dfe6ee);font-size:13px}
 #donor-pane .dn-col{display:flex;flex-direction:column;min-height:0}
-#donor-pane .dn-left{width:330px;flex:0 0 330px}
+#donor-pane .dn-left{width:clamp(160px,19vw,290px);flex:0 0 clamp(160px,19vw,290px)}
 #donor-pane .dn-mid{flex:1 1 auto;min-width:0}
-#donor-pane .dn-right{width:430px;flex:0 0 430px;overflow:auto}
+#donor-pane .dn-right{width:clamp(175px,20vw,325px);flex:0 0 clamp(175px,20vw,325px);overflow:auto}
+#dn-inspector{width:100%;min-height:0;flex:1 1 auto;border:0;margin-top:6px}
+#donor-pane #dn-results{flex:0 1 auto;max-height:25%;overflow:auto}
+#donor-pane #dn-results:empty{display:none}
+#dn-inspector-empty{padding:1rem;border:1px dashed #526373;margin-top:8px}
+@media(max-width:760px){#donor-pane{flex-wrap:wrap;overflow:auto}#donor-pane .dn-left,#donor-pane .dn-right{flex:1 1 40%;max-height:200px;overflow:auto}#donor-pane .dn-mid{order:3;flex:1 1 100%;height:760px}}
 #donor-pane input[type=text],#donor-pane input[type=search],#donor-pane select{background:#0e1116;color:inherit;border:1px solid #3a4453;border-radius:4px;padding:5px 7px}
 #dn-boards{overflow:auto;flex:1;border:1px solid #2a323d;border-radius:6px}
 .dn-board{padding:6px 8px;border-bottom:1px solid #242b35;cursor:pointer}.dn-board:hover{background:#1d2530}.dn-board.cur{background:#2a3546;box-shadow:inset 3px 0 #ffb648}
@@ -287,7 +402,7 @@ const HCDonor = {
       '<div class="dn-row"><input type="text" id="dn-new-id" placeholder="Board id, e.g. MS-15851" style="flex:1" title="Board number printed on the PCB (e.g. LA-K662P, 820-00597)"><button class="tb-btn" id="dn-new-go">Create</button></div>' +
       '<div id="dn-new-msg" class="dn-dim"></div></details></div>' +
       '<div class="dn-col dn-mid"><input type="search" id="dn-search" placeholder="Search parts on all boards: marking (5AG1x, 5AG1?), MPN, ref, package…" title="Markings tolerate look-alikes (0/O, 1/I/7, 5/S, 8/B), ? or a lowercase x for unreadable characters, and a lot code on the end. An MPN also finds the markings it is known under. Click a result to open that board on the part.">' +
-      '<div id="dn-results" style="margin-top:8px"></div></div>' +
+      '<div id="dn-results" style="margin-top:8px"></div><div id="dn-inspector-empty" class="dn-dim">Select a board to see its boardview and schematic here.</div><iframe id="dn-inspector" hidden title="Boardview and schematic for the selected donor board"></iframe></div>' +
       '<div class="dn-col dn-right" id="dn-current"></div>';
     const pp = document.getElementById("projects-pane"); pp.parentNode.insertBefore(pane, pp.nextSibling);
     // EditorTabs knows its own panes; add ours around it
@@ -298,6 +413,12 @@ const HCDonor = {
       if (name === "donor"){
         show("donor");                     // hides every built-in pane and toolbar
         EditorTabs.current = "donor"; this.loadBoards(); this.renderCurrent();
+        if (!this.inspectResumed){
+          this.inspectResumed=true;
+          let remembered=null; try { remembered=sessionStorage.getItem('workbenchy.donor.last'); } catch(_){}
+          const requested=new URLSearchParams(location.search).get('board');
+          if (!this.inspected && (requested||remembered)) void this.inspect(requested||remembered);
+        }
         setTimeout(() => document.getElementById("dn-search").focus(), 50);
         return;
       }
@@ -308,7 +429,13 @@ const HCDonor = {
     g("dn-filter").addEventListener("input", e => { this.filter = e.target.value; this.renderList(); });
     g("dn-cat").addEventListener("change", e => { this.cat = e.target.value; this.renderList(); });
     g("dn-state").addEventListener("change", e => { this.state = e.target.value; this.renderList(); });
-    g("dn-boards").addEventListener("click", e => { const b = e.target.closest(".dn-board"); if (b) this.open(b.dataset.board).then(() => EditorTabs.show("donor")); });
+    g("dn-boards").addEventListener("click", e => { const b = e.target.closest(".dn-board"); if (b) void this.inspect(b.dataset.board); });
+    window.addEventListener('message',e=>{
+      const d=e.data;
+      if(e.origin!==location.origin||e.source!==g('dn-inspector').contentWindow||!d||d.kind!=='wb-inspect-selection'||d.board!==this.inspected?.board)return;
+      if(![d.ref,d.pin,d.net].every(x=>typeof x==='string'&&x.length<=256)||!Number.isSafeInteger(d.count)||d.count<0||d.count>120000)return;
+      this.inspectSelection=d;this.renderInspectionSelection();
+    });
     g("dn-new-go").addEventListener("click", () => this.createBoard());
     g("dn-new-id").addEventListener("keydown", e => { if (e.key === "Enter") this.createBoard(); });
     let st = 0; g("dn-search").addEventListener("input", e => { clearTimeout(st); st = setTimeout(() => this.search(e.target.value), 250); });
@@ -319,11 +446,12 @@ const HCDonor = {
     // every edit marks the folder copy dirty; saved ~1.5 s later
     const md = window.markDirty;
     window.markDirty = function(){ const r = md.apply(this, arguments); if (HCDonor.cur){ HCDonor.dirty = true; HCDonor.status(); } return r; };
-    setInterval(() => { if (this.cur && this.dirty && !this.saving) this.flush(); }, 1500);
+    setInterval(() => { if (this.cur && this.dirty && !this.saving && !this.opening) this.flush(); }, 1500);
     setInterval(() => this.pollPhotos(), 4000);
     window.addEventListener("beforeunload", () => { if (this.cur && this.dirty){ try { fetch("api/donor/project?board=" + encodeURIComponent(this.cur.board), { method: "PUT", body: serializeProject(), keepalive: true, headers: { "Content-Type": "application/json" } }); } catch(e){} } });
     // opening another project from Project ▸ Open / New detaches the folder
     for (const id of ["btn-new", "btn-open"]){ const b = document.getElementById(id); if (b) b.addEventListener("click", () => { if (this.cur){ this.flush(); this.cur = null; this.status(); } }, true); }
+    if (new URLSearchParams(location.search).get('view')==='donor') setTimeout(()=>EditorTabs.show('donor'),0);
   },
 };
 
