@@ -10,8 +10,10 @@ html,body,#app{height:100%; overflow:hidden;}
 body{
   background:var(--bg); color:var(--fg);
   font:13px/1.45 "Segoe UI",system-ui,sans-serif;
-  user-select:none;
+  user-select:text; -webkit-user-select:text;
 }
+/* all text can be selected and copied; only drawing surfaces and drag handles stay unselectable */
+canvas,.tool,#toolbar,[class*="resizer"],[class*="splitter"],#split{user-select:none; -webkit-user-select:none;}
 #app{display:flex; flex-direction:column;}
 
 /* ---------- top bar ---------- */
