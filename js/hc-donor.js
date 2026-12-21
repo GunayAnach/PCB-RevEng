@@ -170,7 +170,8 @@ const HCDonor = {
     el.innerHTML =
       '<div class="dn-h">' + this.esc(i.name) + ' <span class="dn-dim">' + this.esc(i.category) + "</span></div>" +
       '<div class="dn-row"><button class="tb-btn" id="dn-go-edit" title="Back to the photos to draw boxes (Box tool: B)">Draw parts ▸</button> ' +
-      '<button class="tb-btn" id="dn-find-docs" title="Ask Hermes (room chat) to look for a schematic / boardview for this board and list what it finds before downloading">Find schematic / boardview</button></div>' +
+      '<button class="tb-btn" id="dn-find-docs" title="Ask Hermes (room chat) to look for a schematic / boardview for this board and list what it finds before downloading">Find schematic / boardview</button>' +
+      '<button class="tb-btn" id="dn-inspect" title="Open the boardview and schematic side by side without changing the board">Inspect board ▸</button></div>' +
       '<div class="dn-sub">Photos <span class="dn-dim">(board on white paper, straight down; or a 600 dpi scan)</span></div>' +
       '<div class="dn-photos">' + ["top", "bottom"].map(k =>
         '<div class="dn-ph">' + (ph[k] ? '<img src="' + this.fileUrl(this.cur.board, ph[k], 400) + '" alt="' + k + '">' : '<div class="dn-noph">no ' + k + " photo</div>") +
@@ -183,6 +184,11 @@ const HCDonor = {
     el.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => { if (inp.files[0]) this.uploadPhoto(inp.dataset.side, inp.files[0]); }));
     el.querySelector("#dn-go-edit").addEventListener("click", () => { EditorTabs.show("visual"); setTool("box"); });
     el.querySelector("#dn-find-docs").addEventListener("click", () => this.askDocs());
+    el.querySelector("#dn-inspect").addEventListener("click", () => {
+      const url = new URL("board-inspect.html", location.href);
+      url.searchParams.set("board", this.cur.board);
+      window.open(url, "_blank", "noopener");
+    });
     this.renderParts();
   },
   boxes(){ return State.components.filter(c => c.fpParams && c.fpParams.box); },

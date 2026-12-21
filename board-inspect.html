@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board inspection · WorkBenchy</title><link rel="stylesheet" href="css/hc-board-inspect.css?v=1"></head>
+<body><header><a href="./">WorkBenchy</a><h1 id="title">Board inspection</h1><form id="search"><label for="query">Find ref / net</label><input id="query" autocomplete="off" placeholder="U7100 or PPBUS_G3H" required><button>Find</button></form></header>
+<p id="files-status" role="status"></p>
+<main>
+<section aria-labelledby="board-heading"><div class="toolbar"><h2 id="board-heading">Boardview</h2><select id="board-file" aria-label="Boardview file"></select><select id="side" aria-label="Board side"><option value="top">Top</option><option value="bottom">Bottom (mirrored)</option><option value="both" selected>Both sides</option></select><button id="fit" title="Fit the whole board">Fit</button></div>
+<p class="legend">Dashed lines show electrical connections, not copper paths or layers. Pad numbers in this import are file order; check datasheets for package pin labels.</p><p id="board-status" role="status"></p>
+<canvas id="board" aria-label="Boardview. Drag to pan, wheel to zoom, click a pad or use the search box."></canvas>
+<div class="toolbar"><h3 id="net-title">Connected pins</h3><label><input id="show-lines" type="checkbox" checked> Logical lines</label></div><div id="pins" class="results"></div></section>
+<section aria-labelledby="pdf-heading"><div class="toolbar"><h2 id="pdf-heading">Schematic</h2><select id="pdf-file" aria-label="Schematic PDF"></select><button id="prev" aria-label="Previous page">‹</button><output id="page"></output><button id="next" aria-label="Next page">›</button><button id="smaller" aria-label="Zoom out">−</button><button id="larger" aria-label="Zoom in">+</button></div>
+<p id="pdf-status" role="status"></p><div id="pdf-scroll"><div id="pdf-paper"></div></div><div class="toolbar"><h3>Schematic matches</h3></div><div id="hits" class="results"></div></section>
+</main><script src="js/hc-board-inspect.js?v=3" defer></script></body></html>

@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import align as aligner
-from . import live, auto_trace, auto_via, board_geom, donor
+from . import live, auto_trace, auto_via, board_geom, donor, donor_inspect
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
 PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
@@ -36,6 +36,7 @@ app.include_router(auto_trace.router)
 app.include_router(auto_via.router)
 app.include_router(board_geom.router)
 app.include_router(donor.router)
+app.include_router(donor_inspect.router)
 
 
 @app.middleware("http")

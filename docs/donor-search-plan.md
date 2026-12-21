@@ -79,6 +79,12 @@ Parsed parts, pins and nets go into the index straight away, so a board with a b
    - package estimate from the photo crop using the board's mm scale;
    - MCP tools (`search_parts`, `show_part`, `add_part`) for the repair workbench in the handover.
 
+## Read-only board inspection
+
+In Donor Search, select a board and choose **Inspect board**. The new tab reads its original files from the same folder. Select the boardview and matching schematic PDFs. Click a pad or search an exact reference/net name to list connected pads and matching schematic pages; click a recognized schematic label to locate it in the boardview. Choose a connected-pad result to center it and switch sides when needed.
+
+The first importer supports plain-text BRD2 and Test Link `.brd` files. PDFs with a text layer cross-reference by exact text; image-only PDFs can be browsed but are not OCR-indexed. Dashed lines indicate logical net membership, not PCB layers, copper geometry, or measurements. Pad numbers in these formats are import order; verify the physical package pinout before probing. Unsupported boardviews can be replaced with a supported export in the same folder; an unsupported boardview does not stop the PDF from opening. The inspector does not edit donor parts, project data or original files.
+
 ## Photo capture
 Flatbed scan at 600 dpi is preferred: there is no perspective, the mm scale is exact from the dpi, and lighting is even. Package-size matching needs that.
 Phone on white paper is supported: the board-on-white outline gives the perspective correction.
