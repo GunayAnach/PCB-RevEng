@@ -117,7 +117,14 @@ const WBShell = {
     // ?view=donor (back links, bookmarks) must win over the session restore, which lands on Visual
     try {
       const v = new URLSearchParams(location.search).get("view");
-      if (v && this.PANES[v]) { EditorTabs.show(v); setTimeout(() => { if (EditorTabs.current !== v) EditorTabs.show(v); }, 1500); }
+      if (v && this.PANES[v]) {
+        // slower hosts finish restoring the last session later: keep re-asserting for ~10 s
+        // unless the user picks a tab themselves
+        let userPicked = false, n = 0;
+        document.getElementById("editor-tabs").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".ed-tab")) userPicked = true; }, true);
+        const again = () => { if (userPicked) return; if (EditorTabs.current !== v) EditorTabs.show(v); if (++n < 20) setTimeout(again, 500); };
+        again();
+      }
     }
     catch(e){ console.error("wb-shell", e); }
   },
