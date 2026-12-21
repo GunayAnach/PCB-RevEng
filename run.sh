@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start PCB RevEng on the Studio. The Hermes API key is read from
+# Start WorkBenchy on the Studio. The Hermes API key is read from
 # ~/.hermes/.env at launch and passed only as an environment variable, so it is
 # never written into this OneDrive-synced folder.
 set -euo pipefail
@@ -11,4 +11,4 @@ if [[ -z "${AI_API_KEY:-}" && -f "$HOME/.hermes/.env" ]]; then
 fi
 export LAN_IP="${LAN_IP:-$(ipconfig getifaddr en0 2>/dev/null || true)}"
 docker compose up -d --build "$@"
-echo "PCB RevEng: https://${LAN_IP:-localhost}:8443/  (or http://${LAN_IP:-localhost}:8780/)"
+echo "WorkBenchy: https://${LAN_IP:-localhost}:8443/  (or http://${LAN_IP:-localhost}:8780/)"

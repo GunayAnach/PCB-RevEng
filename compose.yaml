@@ -1,8 +1,8 @@
 services:
-  pcb-reveng:
+  workbenchy:
     build: .
-    image: pcb-reveng:dev
-    container_name: pcb-reveng
+    image: workbenchy:dev
+    container_name: workbenchy
     restart: unless-stopped
     ports:
       - "8780:8780"
@@ -15,10 +15,13 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:8642/v1}
       AI_API_KEY: ${AI_API_KEY:-}
       FP_PREVIEW_URL: http://fp-preview:8791
+      SCHEMATICS_DIR: /schematics
     volumes:
       # code is baked into the image: ./run.sh rebuilds after edits
       # Photos to work from (read-only)
       - ${PROJECTS_DIR:-/Volumes/AI-Models/OneDrive/Business Projects}:/projects:ro
+      # Donor Search: board folders (read-write: projects, photos and parts.json are saved there)
+      - ${SCHEMATICS_DIR:-/Volumes/AI-Models/OneDrive/Schematics}:/schematics
       # TLS cert lives in a Docker volume, not in OneDrive
       - certs:/certs
       # chat history of live rooms
@@ -28,13 +31,18 @@ services:
     build:
       context: .
       dockerfile: tools/fp-preview.Dockerfile
-    image: pcb-reveng-fp:dev
-    container_name: pcb-reveng-fp
+    image: workbenchy-fp:dev
+    container_name: workbenchy-fp
     platform: linux/amd64
     restart: unless-stopped
     volumes:
       - fpcache:/cache
+# volume names kept from the PCB RevEng days so the TLS cert, room history and
+# footprint cache survive the rename
 volumes:
   fpcache:
+    name: pcbreveng_fpcache
   certs:
+    name: pcbreveng_certs
   data:
+    name: pcbreveng_data

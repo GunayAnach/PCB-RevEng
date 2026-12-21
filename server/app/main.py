@@ -1,4 +1,4 @@
-"""PCB RevEng server (HouseControl fork of gamerpaddy/PCB-RevEng).
+"""WorkBenchy server (internal fork of gamerpaddy/PCB-RevEng: board reverse engineering + Donor Search).
 
 - Serves the PCB RevEng web app (repo root, read-only).
 - /ai/v1/*  : OpenAI-compatible relay. The browser uses a dummy key; this server
@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import align as aligner
-from . import live, auto_trace, auto_via, board_geom
+from . import live, auto_trace, auto_via, board_geom, donor
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
 PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
@@ -30,11 +30,12 @@ AI_KEY = os.environ.get("AI_API_KEY", "")
 AI_TIMEOUT = float(os.environ.get("AI_TIMEOUT", "600"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
-app = FastAPI(title="PCB RevEng", docs_url=None, redoc_url=None)
+app = FastAPI(title="WorkBenchy", docs_url=None, redoc_url=None)
 app.include_router(live.router)
 app.include_router(auto_trace.router)
 app.include_router(auto_via.router)
 app.include_router(board_geom.router)
+app.include_router(donor.router)
 
 
 @app.middleware("http")
@@ -47,7 +48,8 @@ async def no_dotfiles(request: Request, call_next):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app_dir": APP_DIR.is_dir(), "projects": PROJECTS.is_dir(),
+    return {"ok": True, "app": "workbenchy", "app_dir": APP_DIR.is_dir(), "projects": PROJECTS.is_dir(),
+            "schematics": donor.ROOT.is_dir(),
             "ai_base": AI_BASE, "ai_key_set": bool(AI_KEY)}
 
 

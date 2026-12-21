@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PCB RevEng - Reverse Engineering Workbench</title>
+<title>WorkBenchy - board reverse engineering &amp; donor search</title>
 
 <link rel="stylesheet" href="css/style.css?v=fz1">
 
@@ -20,7 +20,7 @@
   <!-- ======= EDITOR TABS (Visual / Schematic / BOM) ======= -->
   <div id="editor-tabs">
     <div id="project-actions" class="tb-group" role="group" aria-label="Project commands" title="Start, open, save, or export the current project.">
-      <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="Open the project on GitHub">PCB<span>RevEng</span></a>
+      <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="WorkBenchy: internal workbench built on gamerpaddy/PCB-RevEng">Work<span>Benchy</span></a>
       <button id="btn-new" type="button" title="New project">New</button>
       <button id="btn-open" type="button" title="Open project (.pcbrev.json) or import a board — EAGLE (.brd) / GENCAD (.cad)  [Ctrl+O]">Open</button>
       <button id="btn-save" type="button" title="Save project  [Ctrl+S]">Save</button>
@@ -339,7 +339,7 @@
   </dialog>
 
   <dialog id="paste-import-dialog">
-    <div class="dlg-title" title="Load a shared PCB RevEng project from a link.">Import a board from a URL</div>
+    <div class="dlg-title" title="Load a shared WorkBenchy project from a link.">Import a board from a URL</div>
     <label>URL
       <input id="paste-import-url" placeholder="https://dpaste.com/… or any URL serving the project JSON" style="min-width:340px">
     </label>
@@ -937,7 +937,7 @@
 
   <!-- ======= WELCOME (first launch, empty cache) ======= -->
   <dialog id="welcome-dialog">
-    <div class="dlg-title" title="Start with a blank board or explore the sample project.">Welcome to PCB RevEng</div>
+    <div class="dlg-title" title="Start with a blank board or explore the sample project.">Welcome to WorkBenchy</div>
     <div class="panel-hint" style="margin-bottom:12px">No saved session found. Start fresh, or load the bundled sample board to explore the workflow.</div>
     <div class="dlg-buttons">
       <button id="welcome-new" class="primary">New project</button>
@@ -1077,7 +1077,7 @@
 <script src="js/tools/ops.js?v=129-hc1swz"></script>
 <script src="js/align.js?v=65"></script>
 <script src="js/alignobj.js?v=2"></script>
-<script src="js/keymap.js?v=71bc"></script>
+<script src="js/keymap.js?v=71bcb"></script>
 <script src="js/resolver.js?v=49"></script>
 <script src="js/netlist.js?v=98-hc6e"></script>
 <script src="js/eagle.js?v=4"></script>
@@ -1113,6 +1113,7 @@
 <script src="js/hc-kicad-project.js?v=1"></script>
   <script src="js/hc-autofill.js?v=1gmrtvwy"></script>
   <script src="js/hc-pen.js?v=1zbcdefghmnotuwxzz"></script>
+<script src="js/hc-donor.js?v=2"></script>
 <script src="js/hc-silk.js?v=2"></script>
 <script src="js/hc-tips.js?v=1bex"></script>
 <script type="module" src="js/hc-3d-view.js?v=8e"></script>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkBenchy · board photos</title>
+<style>
+  body{font-family:-apple-system,system-ui,sans-serif;background:#14181e;color:#dfe6ee;margin:0;padding:16px}
+  h1{font-size:18px;margin:0 0 4px}.dim{color:#8a95a3;font-size:13px}
+  .side{margin:18px 0;padding:14px;border:1px solid #2a323d;border-radius:10px}
+  .side b{font-size:17px}
+  label.btn{display:block;text-align:center;margin-top:10px;padding:16px;border-radius:10px;background:#ffb648;color:#3a2600;font-weight:700;font-size:17px}
+  img{max-width:100%;margin-top:10px;border-radius:6px}
+  .msg{margin-top:8px;font-size:14px}.ok{color:#9ff0c1}.err{color:#ff8a8a}
+  ul{padding-left:18px;color:#8a95a3;font-size:13px}
+</style>
+</head>
+<body>
+<h1 id="title">Board photos</h1>
+<div class="dim" id="board"></div>
+<ul>
+  <li>Board flat on white paper, all four edges in the picture.</li>
+  <li>Straight down from 30–40 cm, 2× lens, no flash glare.</li>
+</ul>
+<div class="side"><b>Top</b> <span class="dim">(component side you call top)</span>
+  <label class="btn">Take / pick TOP photo<input type="file" accept="image/*" capture="environment" hidden data-side="top"></label>
+  <div class="msg" id="msg-top"></div><img id="img-top" hidden alt="">
+</div>
+<div class="side"><b>Bottom</b> <span class="dim">(flip the board over)</span>
+  <label class="btn">Take / pick BOTTOM photo<input type="file" accept="image/*" capture="environment" hidden data-side="bottom"></label>
+  <div class="msg" id="msg-bottom"></div><img id="img-bottom" hidden alt="">
+</div>
+<div class="dim">The photos go straight into the board's folder. The open WorkBenchy page loads them within a few seconds.</div>
+<script>
+  const board = new URLSearchParams(location.search).get("board") || "";
+  document.getElementById("board").textContent = board || "No board given: scan the QR code in the Donor tab.";
+  document.getElementById("title").textContent = board ? board.split("/")[1] : "Board photos";
+  document.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", async () => {
+    const f = inp.files[0], side = inp.dataset.side, msg = document.getElementById("msg-" + side);
+    if (!f || !board) return;
+    msg.className = "msg"; msg.textContent = "Uploading " + Math.round(f.size / 1e5) / 10 + " MB…";
+    const fd = new FormData(); fd.append("board", board); fd.append("side", side); fd.append("file", f);
+    try {
+      const r = await fetch("api/donor/photo", { method: "POST", body: fd });
+      if (!r.ok){ let m = r.status; try { m = (await r.json()).detail || m; } catch(e){} throw new Error(m); }
+      msg.className = "msg ok"; msg.textContent = "✓ " + side + " saved";
+      const img = document.getElementById("img-" + side); img.src = URL.createObjectURL(f); img.hidden = false;
+    } catch(e){ msg.className = "msg err"; msg.textContent = "Failed: " + e.message; }
+  }));
+</script>
+</body>
+</html>
