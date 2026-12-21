@@ -447,7 +447,7 @@ const HCDonor = {
 #dn-results{overflow:auto;flex:1}.dn-score{color:#ffb648}
 #dn-search{font-size:16px;padding:8px 10px!important;width:100%;box-sizing:border-box}
 .dn-folders .tb-btn{display:inline-flex;align-items:center;gap:5px}.dn-folder.here{border-color:#4da3ff!important;box-shadow:0 0 0 1px #4da3ff inset}
-.dn-folder-set{display:flex;flex-direction:column;gap:4px;margin:4px 0 8px}.dn-folder-set label{display:flex;gap:6px;align-items:center}.dn-folder-set input{flex:1;min-width:0}
+.dn-folder-set[hidden]{display:none!important}.dn-folder-set{display:flex;flex-direction:column;gap:4px;margin:4px 0 8px}.dn-folder-set label{display:flex;gap:6px;align-items:center}.dn-folder-set input{flex:1;min-width:0}
 .dn-back{background:#4a3a14!important;color:#ffd27a!important;border-color:#8a6a20!important;font-weight:600;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
 .dn-save{font-size:12px;padding:2px 8px;border-radius:10px;background:#1f3326;color:#9ff0c1;cursor:pointer;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}.dn-save.err{background:#4a1d1d;color:#ffb3b3}
 #hc-box-card{position:fixed;z-index:9000;background:#1b2129;border:1px solid #ffb648;border-radius:8px;padding:8px;box-shadow:0 6px 24px #0009;width:250px;font-size:12px;color:#dfe6ee}
