@@ -1,6 +1,6 @@
-# PCB RevEng User Guide
+# WorkBenchy User Guide
 
-PCB RevEng is a workbench that runs in your web browser for reverse engineering printed circuit boards from photographs. You load photos of the front and back of a board, line them up, place component footprints on top, trace the copper, name the connections, and export a netlist you can open in KiCad.
+WorkBenchy is a workbench that runs in your web browser for reverse engineering printed circuit boards from photographs. You load photos of the front and back of a board, line them up, place component footprints on top, trace the copper, name the connections, and export a netlist you can open in KiCad.
 
 Nothing is installed and nothing is uploaded. Everything runs locally in the browser and your work is saved inside the browser automatically.
 

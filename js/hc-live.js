@@ -1,5 +1,5 @@
 /* ===== hc-live.js — HouseControl fork: Studio live rooms + AI editor =====
-   1. Live rooms: plugs a WebSocket to the PCB RevEng container (/mp/ws) into upstream's
+   1. Live rooms: plugs a WebSocket to the WorkBenchy container (/mp/ws) into upstream's
       multiplayer as ONE peer. Everything upstream syncs (board, cursors, selections,
       chat, image sharing, host rights) works unchanged — but there are no invite/reply
       codes: every device on the LAN (Windows bench PC, MacBook, Studio) joins a named

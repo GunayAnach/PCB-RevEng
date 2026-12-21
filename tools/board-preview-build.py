@@ -1,4 +1,4 @@
-"""Build a temporary KiCad board from PCB RevEng's millimetre geometry."""
+"""Build a temporary KiCad board from WorkBenchy's millimetre geometry."""
 import json
 import math
 import os
@@ -44,7 +44,7 @@ NETS = {}
 
 
 def net_of(b, name):
-    """KiCad net for a PCB RevEng net name ('' = no net)."""
+    """KiCad net for a WorkBenchy net name ('' = no net)."""
     name = str(name or '')[:80]
     if not name:
         return None

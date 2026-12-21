@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive a PCB RevEng live room as the "Hermes AI" editor (stdlib only).
+"""Drive a WorkBenchy live room as the "Hermes AI" editor (stdlib only).
 
   tools/hclive.py rooms
   tools/hclive.py summary  [--room bench]

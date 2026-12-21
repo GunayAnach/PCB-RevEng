@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WorkBenchy - board reverse engineering &amp; donor search</title>
 
+<link rel="icon" type="image/png" sizes="32x32" href="images/workbenchy-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="images/workbenchy-256.png">
+<link rel="apple-touch-icon" href="images/workbenchy-180.png">
+<meta name="theme-color" content="#0f1318">
 <link rel="stylesheet" href="css/style.css?v=fz1sel">
+<link rel="stylesheet" href="css/wb-modern.css?v=1">
 
 </head>
 <body>
@@ -20,7 +25,7 @@
   <!-- ======= EDITOR TABS (Visual / Schematic / BOM) ======= -->
   <div id="editor-tabs">
     <div id="project-actions" class="tb-group" role="group" aria-label="Project commands" title="Start, open, save, or export the current project.">
-      <a class="brand" href="https://github.com/gamerpaddy/PCB-RevEng" target="_blank" rel="noopener noreferrer" title="WorkBenchy: internal workbench built on gamerpaddy/PCB-RevEng">Work<span>Benchy</span></a>
+      <a class="brand" title="WorkBenchy">Work<span>Benchy</span></a>
       <button id="btn-new" type="button" title="New project">New</button>
       <button id="btn-open" type="button" title="Open project (.pcbrev.json) or import a board — EAGLE (.brd) / GENCAD (.cad)  [Ctrl+O]">Open</button>
       <button id="btn-save" type="button" title="Save project  [Ctrl+S]">Save</button>
@@ -704,12 +709,11 @@
       <label style="display:flex;align-items:center;gap:8px;font-weight:600">&#128269; Parts crawler (JLC / LCSC)</label>
       <div class="panel-hint" style="margin:6px 0 8px;color:#e0a94a">
         Experimental. Looks up an LCSC part number (e.g. C25804) on EasyEDA and imports its footprint + details
-        (Footprint selector &rarr; Custom &rarr; LCSC lookup). Browsers block direct access, so run
-        the small <code>lcsc-proxy</code> program (no install; use the Download button below) and leave it running. Nothing is sent unless enabled and you press Fetch.
+        (Footprint selector &rarr; Custom &rarr; LCSC lookup). Browsers block direct access, so the WorkBenchy server's parts search (Footprint selector) is usually enough; an external proxy URL can still be set below. Nothing is sent unless enabled and you press Fetch.
       </div>
       <div class="dlg-row" style="gap:10px;margin-bottom:6px;flex-wrap:wrap">
-        <a id="lcsc-dl" class="btn" href="https://github.com/gamerpaddy/PCB-RevEng/releases/tag/lcsc-proxy-latest" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;padding:4px 10px;border:1px solid #3c4856;border-radius:4px;color:inherit">&#11015; Download proxy</a>
-        <a id="lcsc-dl-all" href="https://github.com/gamerpaddy/PCB-RevEng/releases/tag/lcsc-proxy-latest" target="_blank" rel="noopener" style="font-size:12px">all platforms</a>
+        <a id="lcsc-dl" hidden></a>
+        <a id="lcsc-dl-all" hidden></a>
         <span id="lcsc-dl-note" class="panel-hint" style="margin:0"></span>
       </div>
       <div class="dlg-row" style="gap:14px"><label style="width:auto"><input type="checkbox" id="lcsc-en"> Enable LCSC lookup</label></div>
@@ -1104,7 +1108,7 @@
 <script src="js/ai.js?v=5"></script>
 <script src="js/autosave.js?v=63"></script>
 <script src="js/multiplayer.js?v=18-b2-px"></script>
-<script src="js/tour.js?v=2nx"></script>
+<script src="js/tour.js?v=2nxw"></script>
 <script src="js/hc-canvas-input.js?v=1"></script>
 <script src="js/hc-3d.js?v=3zcdew"></script>
 <style>#pen-bar{display:inline-flex;align-items:center;gap:4px;margin-left:4px}#pen-bar[hidden]{display:none}#pen-size{width:90px}#pen-net{width:6em}
@@ -1113,7 +1117,8 @@
 <script src="js/hc-kicad-project.js?v=1"></script>
   <script src="js/hc-autofill.js?v=1gmrtvwy"></script>
   <script src="js/hc-pen.js?v=1zbcdefghmnotuwxzz"></script>
-<script src="js/hc-donor.js?v=11"></script>
+<script src="js/wb-shell.js?v=1"></script>
+<script src="js/hc-donor.js?v=12"></script>
 <script src="js/hc-silk.js?v=2"></script>
 <script src="js/hc-tips.js?v=1bex"></script>
 <script type="module" src="js/hc-3d-view.js?v=8e"></script>

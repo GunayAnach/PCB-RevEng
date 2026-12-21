@@ -9,7 +9,7 @@ Speed of entry comes first, accuracy second. A part is a box on the photo plus a
 ## Where the data lives
 - **Source of truth:** the board's own folder, `Schematics/<Category>/<Model> - <Board id>/`, for example `Laptops/MSI Pulse 15 B13V - MS-15851/`.
   - `photos/top.jpg`, `photos/bottom.jpg`: originals, never edited.
-  - `<folder name>.pcbrev.json`: the PCB RevEng project (photos referenced, not embedded, with alignment and boxes).
+  - `<folder name>.pcbrev.json`: the WorkBenchy project (photos referenced, not embedded, with alignment and boxes).
   - `parts.json`: a flat export of the boxes (ref, marking, MPN, package, side, box mm, note, evidence), written on every save so other tools can read it without the app.
   - Downloaded schematics and boardviews sit beside them, as today.
   - `_wb/repairs/DATE-symptom.md`, as described in the handover.
@@ -61,7 +61,7 @@ Counts in the current copy: 76 `.brd`, 19 `.bvr`, 15 `.tvw`, 13 `.cad`, 10 `.bdv
 
 Parsed parts, pins and nets go into the index straight away, so a board with a boardview is searchable before any photo exists.
 
-**Sources:** PCB RevEng is internal-only (no resale or redistribution), so wrench-board's parsers (`api/board/parser/`, 16 formats, Python), viewer and tools may be reused directly, alongside OpenBoardView. Prefer reusing wrench-board's Python parsers over porting from C++.
+**Sources:** WorkBenchy is internal-only (no resale or redistribution), so wrench-board's parsers (`api/board/parser/`, 16 formats, Python), viewer and tools may be reused directly, alongside OpenBoardView. Prefer reusing wrench-board's Python parsers over porting from C++.
 
 ## Phases
 1. **MVP for the daily routine:**

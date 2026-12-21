@@ -464,7 +464,7 @@ async function projImportText(name, text){
   let p;
   try { p = JSON.parse(text); } catch(e){ p = null; }
   if (!p || p.app !== "pcb-reveng"){
-    UI.toast("“" + name + "” is not a PCB RevEng project (expected .pcbrev.json content)");
+    UI.toast("“" + name + "” is not a WorkBenchy project (expected .pcbrev.json content)");
     return null;
   }
   const meta = {
@@ -540,7 +540,7 @@ Projects.share = async (pid) => {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         content: body, syntax: "json",
-        title: "PCB RevEng — " + meta.name,
+        title: "WorkBenchy — " + meta.name,
         expiry_days: String(PASTE_EXPIRY_DAYS),
       }),
     });
@@ -604,7 +604,7 @@ async function projImportFromPasteDialog(){
   }
   if (!text){ status.textContent = "Give a paste URL or paste the project JSON below."; return; }
   const meta = await projImportText(name, text);
-  if (!meta){ status.textContent = "That content is not a PCB RevEng project — copy the paste's RAW text, not the page."; return; }
+  if (!meta){ status.textContent = "That content is not a WorkBenchy project — copy the paste's RAW text, not the page."; return; }
   $("#paste-import-dialog").close();
   UI.toast("Imported “" + meta.name + "” from paste — " + projStatsLabel(meta.stats));
   Projects.render();

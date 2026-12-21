@@ -1372,7 +1372,7 @@ function importOptions(file){
     try { data = JSON.parse(reader.result); }
     catch(err){ alert("Could not read options file: " + err.message); return; }
     const opts = data && data.options;
-    if (!opts || typeof opts !== "object"){ alert("That file is not a PCB RevEng options export."); return; }
+    if (!opts || typeof opts !== "object"){ alert("That file is not a WorkBenchy options export."); return; }
     if (!confirm("Import these options? Your current hotkeys, units and view preferences in this browser will be replaced.")) return;
     try {
       // drop the browser's existing preference keys, then write the imported ones

@@ -14,7 +14,7 @@ const Tour = {
   /* sel: one selector or an array — every match is highlighted (all must be visible to count).
      No sel → centered card (welcome). */
   STEPS: [
-    { title: "Welcome to PCB RevEng 👋",
+    { title: "Welcome to WorkBenchy 👋",
       text: "Turn photos of a real circuit board into an editable design — pads, traces, nets, schematic. This 1-minute tour shows where things are. You can skip it any time." },
     { sel: "#left-panel .panel-title", place: "right",
       title: "1 · Import images",

@@ -1,6 +1,6 @@
-"""WorkBenchy server (internal fork of gamerpaddy/PCB-RevEng: board reverse engineering + Donor Search).
+"""WorkBenchy server: board reverse engineering, Donor Search and the Hermes connector.
 
-- Serves the PCB RevEng web app (repo root, read-only).
+- Serves the WorkBenchy web app (repo root, read-only).
 - /ai/v1/*  : OpenAI-compatible relay. The browser uses a dummy key; this server
               adds the real credential (Hermes API server by default), so provider
               keys never reach the browser.
@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import align as aligner
-from . import live, auto_trace, auto_via, board_geom, donor, donor_inspect
+from . import live, auto_trace, auto_via, board_geom, donor, donor_inspect, hermes
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app/web"))
 PROJECTS = Path(os.environ.get("PROJECTS_DIR", "/projects"))
@@ -37,6 +37,7 @@ app.include_router(auto_via.router)
 app.include_router(board_geom.router)
 app.include_router(donor.router)
 app.include_router(donor_inspect.router)
+app.include_router(hermes.router)
 
 
 @app.middleware("http")
@@ -51,7 +52,7 @@ async def no_dotfiles(request: Request, call_next):
 def health():
     return {"ok": True, "app": "workbenchy", "app_dir": APP_DIR.is_dir(), "projects": PROJECTS.is_dir(),
             "schematics": donor.ROOT.is_dir(),
-            "ai_base": AI_BASE, "ai_key_set": bool(AI_KEY)}
+            "ai_base": hermes.cfg()["base"], "ai_key_set": bool(hermes.cfg()["key"])}
 
 
 # ---------- AI relay ----------
@@ -59,13 +60,13 @@ def health():
 async def ai_relay(path: str, request: Request):
     if path not in ("chat/completions", "models"):
         raise HTTPException(404, "only /chat/completions and /models are relayed")
-    headers = {"Content-Type": "application/json"}
-    if AI_KEY:
-        headers["Authorization"] = f"Bearer {AI_KEY}"
+    hc = hermes.cfg()
+    if not hc["base"]:
+        return JSONResponse({"error": {"message": "Hermes is not connected: set it up under the Hermes button"}}, status_code=503)
     body = await request.body() if request.method == "POST" else None
     try:
         async with httpx.AsyncClient(timeout=AI_TIMEOUT) as c:
-            r = await c.request(request.method, f"{AI_BASE}/{path}", content=body, headers=headers)
+            r = await c.request(request.method, f"{hc['base']}/{path}", content=body, headers=hermes.headers())
     except httpx.HTTPError as e:
         return JSONResponse({"error": {"message": f"relay: {type(e).__name__}: {e}"}}, status_code=502)
     return Response(r.content, status_code=r.status_code,

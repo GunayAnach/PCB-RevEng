@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Footprint preview service for PCB RevEng (runs on the Studio host, not in Docker).
+"""Footprint preview service for WorkBenchy (runs on the Studio host, not in Docker).
 
 The container proxies /api/fp-preview/* here (host.docker.internal). It renders KiCad
 library footprints with the locally installed KiCad and caches the images:
@@ -155,7 +155,7 @@ VIEWS = {"top", "bottom", "left", "right", "front", "back"}
 
 
 def render_board(body):
-    """Render a PCB RevEng board description with KiCad's own 3D renderer."""
+    """Render a WorkBenchy board description with KiCad's own 3D renderer."""
     req = json.loads(body)
     view = req.get("view") or {}
     side = view.get("side") if view.get("side") in VIEWS else "top"
@@ -350,7 +350,7 @@ def jlc_photo(lcsc):
     out = CACHE / f"jlcphoto-{lcsc}.jpg"
     if out.is_file():
         return out
-    ua = {"User-Agent": "Mozilla/5.0 (Macintosh) PCB-RevEng"}
+    ua = {"User-Agent": "Mozilla/5.0 (Macintosh) WorkBenchy"}
     html = urllib.request.urlopen(urllib.request.Request(f"https://jlcpcb.com/partdetail/{lcsc}", headers=ua), timeout=25).read().decode("utf-8", "ignore")
     # the page is a JS payload: "&" appears as \\u0026 (escaped once or twice); signatures are 64 hex
     html = html.replace("\\\\u0026", "&").replace("\\u0026", "&")
@@ -434,7 +434,7 @@ def build_project(req):
     if easy:
         libs.append(("easyeda", "easyeda.pretty"))
     (proj / "fp-lib-table").write_text("(fp_lib_table\n  (version 7)\n" + "".join(
-        f'  (lib (name "{n}")(type "KiCad")(uri "${{KIPRJMOD}}/{d}")(options "")(descr "PCB RevEng project library"))\n' for n, d in libs) + ")\n")
+        f'  (lib (name "{n}")(type "KiCad")(uri "${{KIPRJMOD}}/{d}")(options "")(descr "WorkBenchy project library"))\n' for n, d in libs) + ")\n")
     if (proj / "easyeda.kicad_sym").is_file():
         (proj / "sym-lib-table").write_text('(sym_lib_table\n  (version 7)\n  (lib (name "easyeda")(type "KiCad")(uri "${KIPRJMOD}/easyeda.kicad_sym")(options "")(descr "JLCPCB / LCSC parts"))\n)\n')
     sch = req.get("sch") or ""
@@ -457,7 +457,7 @@ def build_project(req):
     if sch.strip() and cli(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", name + ".net", name + ".kicad_sch"], "netlist"):
         files["netlist"] = name + ".net"
     elif req.get("netlist"):
-        (proj / (name + ".net")).write_text(req["netlist"]); files["netlist"] = name + ".net (from PCB RevEng)"
+        (proj / (name + ".net")).write_text(req["netlist"]); files["netlist"] = name + ".net (from WorkBenchy)"
     if cli(["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", name + "-pos.csv", pcb.name], "placement"):
         files["placement"] = name + "-pos.csv"
     (proj / "gerber").mkdir()
@@ -469,7 +469,7 @@ def build_project(req):
     if req.get("bom"):
         (proj / (name + "-bom.csv")).write_text(req["bom"]); files["bom"] = name + "-bom.csv"
     (proj / "README.txt").write_text(
-        f"KiCad project exported by PCB RevEng.\n\nOpen {name}.kicad_pro in KiCad 10.\n\n" +
+        f"KiCad project exported by WorkBenchy.\n\nOpen {name}.kicad_pro in KiCad 10.\n\n" +
         "\n".join(f"  {k:14} {v}" for k, v in files.items()) +
         "\n\nFootprints: stock KiCad library footprints keep their library ids (3D models from KiCad);"
         "\nparts traced by hand are in PCB_RevEng.pretty, JLCPCB/LCSC imports in easyeda.pretty (+ 3D models)."

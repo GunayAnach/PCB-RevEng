@@ -206,8 +206,8 @@ function exportGerberLayer(side){
   const idx = sides.indexOf(side) + 1;
   const posTag = side === "front" ? "Top" : side === "back" ? "Bot" : "Inr";
   const L = [];
-  L.push("G04 PCB RevEng - " + (SIDE_LABELS[side] || side) + " copper *");
-  L.push("%TF.GenerationSoftware,PCB RevEng*%");
+  L.push("G04 WorkBenchy - " + (SIDE_LABELS[side] || side) + " copper *");
+  L.push("%TF.GenerationSoftware,WorkBenchy*%");
   L.push("%TF.FileFunction,Copper,L" + idx + "," + posTag + "*%");
   L.push("%TF.FilePolarity,Positive*%");
   L.push("%FSLAX46Y46*%");
@@ -270,7 +270,7 @@ function exportGerbers(){
   const o = (typeof HCBoard !== "undefined") ? HCBoard.outlinePoly() : null;
   if (o){
     const k = State.pxPerMm || 10, CX = (x) => Math.round(x / k * 1e6), CY = (y) => Math.round(-y / k * 1e6);
-    const L = ["G04 PCB RevEng - board outline *", "%TF.GenerationSoftware,PCB RevEng*%", "%TF.FileFunction,Profile,NP*%",
+    const L = ["G04 WorkBenchy - board outline *", "%TF.GenerationSoftware,WorkBenchy*%", "%TF.FileFunction,Profile,NP*%",
                "%FSLAX46Y46*%", "%MOMM*%", "%LPD*%", "%ADD10C,0.100*%", "G01*", "D10*"];
     o.concat([o[0]]).forEach((p, i) => L.push("X" + CX(p.x) + "Y" + CY(p.y) + (i ? "D01" : "D02") + "*"));
     L.push("M02*");

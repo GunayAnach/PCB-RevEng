@@ -33,7 +33,7 @@ function exportKiCad(){
   lines.push("  (design");
   lines.push("    (source " + sexpEscape("pcb-reveng") + ")");
   lines.push("    (date " + sexpEscape(new Date().toISOString()) + ")");
-  lines.push("    (tool " + sexpEscape("PCB RevEng v1") + "))");
+  lines.push("    (tool " + sexpEscape("WorkBenchy v1") + "))");
   lines.push("  (components");
   for (const c of allOf("components")){   // every PCB page — one netlist covers the project
     const fp = compFootprint(c);

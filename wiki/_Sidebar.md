@@ -1,4 +1,4 @@
-### PCB RevEng User Guide
+### WorkBenchy User Guide
 
 - [[Home]]
 - [[Getting Started|Getting-Started]]

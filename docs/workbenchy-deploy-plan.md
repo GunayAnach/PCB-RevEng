@@ -1,6 +1,6 @@
 # WorkBenchy: deployment, sign-in and Hermes plan
 
-Status: plan, 2026-12-21. WorkBenchy = this repo (formerly PCB RevEng, internal use only).
+Status: plan, 2026-12-21. WorkBenchy = this repo (formerly WorkBenchy, internal use only).
 
 ## Today (Mac Studio)
 - `compose.yaml` runs two containers: `workbenchy` (FastAPI + web app, 8780 HTTP / 8443 HTTPS) and `workbenchy-fp` (KiCad 10 renderer).

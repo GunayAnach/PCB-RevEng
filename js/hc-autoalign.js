@@ -195,7 +195,7 @@ const HC = {
       const b = document.createElement("button");
       b.id = "btn-autoalign";
       b.textContent = "Auto";
-      b.title = "Auto-align: line the Back photo up with the Front photo automatically (board outline + holes, computed on the PCB RevEng server). Undo with Ctrl+Z.";
+      b.title = "Auto-align: line the Back photo up with the Front photo automatically (board outline + holes, computed on the WorkBenchy server). Undo with Ctrl+Z.";
       b.addEventListener("click", () => HC.autoAlign());
       deskew.parentNode.insertBefore(b, deskew.nextSibling);
       const cy = document.createElement("button");
@@ -209,7 +209,7 @@ const HC = {
       HC.serverOK = !!h;
       HC.hookLandmarkAlign();
       const btn = document.getElementById("btn-autoalign");
-      if (!h){ if (btn){ btn.disabled = true; btn.title = "Auto-align needs the PCB RevEng server (not available when opened as a file)"; } return; }
+      if (!h){ if (btn){ btn.disabled = true; btn.title = "Auto-align needs the WorkBenchy server (not available when opened as a file)"; } return; }
       // AI defaults → local relay (only if the user hasn't configured AI yet)
       try {
         if (!localStorage.getItem(AI.LS.provider)){

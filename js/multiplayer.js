@@ -113,7 +113,7 @@ async function mpPack(obj){
 async function mpUnpack(code){
   code = (code || "").trim();
   const m = /^PCBMP([01]):([A-Za-z0-9+/=\s]+)$/.exec(code);
-  if (!m) throw new Error("That doesn't look like a PCB RevEng multiplayer code");
+  if (!m) throw new Error("That doesn't look like a WorkBenchy multiplayer code");
   const bin = atob(m[2].replace(/\s+/g, ""));
   let bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
   if (m[1] === "1"){
@@ -313,7 +313,7 @@ function mpOnMsg(peer, raw){
       peer.name = m.name || peer.name; peer.color = m.color || peer.color;
       peer.isHost = !!m.host;
       if ((m.build || "old") !== mpBuildId() && typeof UI !== "undefined")
-        UI.toast(`⚠ ${peer.name || "A peer"}${peer.isHost ? " (host)" : ""} is running ${m.build ? "a different" : "an older"} PCB RevEng build — reload that tab so photos and alignment stay in step.`, 14000);
+        UI.toast(`⚠ ${peer.name || "A peer"}${peer.isHost ? " (host)" : ""} is running ${m.build ? "a different" : "an older"} WorkBenchy build — reload that tab so photos and alignment stay in step.`, 14000);
       mpRefreshUI();
       break;
     case "cur":
@@ -520,7 +520,7 @@ function mpWarnPixelMismatch(ex, m){
   const key = m.id + "|" + (m.imageRev || "none");
   if (MP._pxWarned.has(key)) return;
   MP._pxWarned.add(key);
-  const why = !m.imageRev ? "the room's copy comes from a device running an older PCB RevEng build (reload that tab)"
+  const why = !m.imageRev ? "the room's copy comes from a device running an older WorkBenchy build (reload that tab)"
             : "the room has a different version of this photo (e.g. cropped elsewhere)";
   if (typeof UI !== "undefined" && UI.toast)
     UI.toast(`“${m.name || ex.name}”: this device's photo doesn't match the room's alignment — ${why}. Hidden until the matching image arrives, so nothing is shown misaligned.`, 14000);

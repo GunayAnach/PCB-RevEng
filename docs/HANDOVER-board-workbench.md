@@ -1,4 +1,4 @@
-# Board Workbench: handover (laptop session -> Studio / PCB RevEng session)
+# Board Workbench: handover (laptop session -> Studio / WorkBenchy session)
 
 Written 2026-12-21 by the Hermes session on the Windows laptop. Read this first, then `D:\OneDrive\Schematics\Laptops\AGENTS.md`
 (on the Studio: `/Volumes/AI-Models/OneDrive/Schematics/Laptops/AGENTS.md`).
@@ -15,7 +15,7 @@ A repair + diagnostic workbench for laptop motherboards, run on the Studio, used
 - **Per-board data lives in that board's folder** (plain files, OneDrive-backed). No central database as source of truth.
   A search index may exist but must be a disposable cache rebuilt from the folders.
 - Cross-repair recall: structured repair notes per board + Hermes memory (Studio has the `holographic` provider active; the
-  laptop Hermes has none). Not commercial. Source can be copied freely from wrench-board / hermes-wrenchboard / PCB RevEng.
+  laptop Hermes has none). Not commercial. Source can be copied freely from wrench-board / hermes-wrenchboard / WorkBenchy.
 - User style: experienced repair tech; one measurement at a time; ask for readings in plain chat text (never the clarify tool,
   it is not read aloud); subtract meter lead-short 0.25 ohm; never state a net/rail name without confirming it.
 
@@ -31,7 +31,7 @@ A repair + diagnostic workbench for laptop motherboards, run on the Studio, used
 
 Studio Hermes binary: `~/.hermes/hermes-agent/.hermes/bin/hermes`; `uv` at `~/.hermes/bin/uv`; system python3 is the macOS stub, use Hermes' python/uv.
 
-## 3. PCB RevEng fork already on the Studio (important: avoid rebuilding it)
+## 3. WorkBenchy fork already on the Studio (important: avoid rebuilding it)
 Checkout: `~/.hermes/tools/pcb-reveng-checkout` (branch `housecontrol`), container `pcb-reveng`, https://192.168.2.170:8443 or http://192.168.2.170:8780.
 Read its `FORK.md`. Relevant existing features:
 - Photo workbench: top/bottom photos, huge-scan tiling, **homography landmark align + OpenCV auto-align (`/api/align`, `/api/warp`)**, Cycle/X-ray.
@@ -41,7 +41,7 @@ Read its `FORK.md`. Relevant existing features:
 - Mod/rework layer, `/ai/v1` relay to Hermes (keys never in the browser). Planned P2: server-side project save, test points with values.
 Open question: its project JSON format and whether a "components only, rough boxes" mode is practical. It models copper in detail,
 which is more than needed for pull-a-donor-part use. Decide: use it as the photo canvas and export GenCAD, or keep our lighter
-`photoboard.py` sidecar for rough parts. Probably both: our sidecar for quick rough boxes, PCB RevEng when a board is worth tracing.
+`photoboard.py` sidecar for rough parts. Probably both: our sidecar for quick rough boxes, WorkBenchy when a board is worth tracing.
 
 ## 4. What was built on the laptop (files, all under `D:\OneDrive\Schematics`)
 - `_tools\partsdb\photoboard.py`: `init | build | add`. Builds a FlexBV photo-only board from two scans + a sidecar JSON.
@@ -94,7 +94,7 @@ Per-board `_wb/` folder: `repairs/DATE-symptom.md` (front matter: board, date, s
 
 ## 8. Suggested next steps (in order)
 1. Confirm OneDrive on the Studio has the full Schematics tree and that `_tools/` and the MS-15851 folder arrive; fix sync if not.
-2. Decide photo-canvas route (section 3). Inspect PCB RevEng project JSON + GenCAD export on MS-15851 scans.
+2. Decide photo-canvas route (section 3). Inspect WorkBenchy project JSON + GenCAD export on MS-15851 scans.
 3. Server skeleton on the Studio (uv + FastAPI, launchd service): board loader (`.brd`, `.cad`, `.bdv`, `.fz` + the photoboard sidecar), part/marking/MPN search with alias table (`5AG1x -> G517G1T11U`), repair-note index.
 4. MCP tools: `search_parts`, `show_part`, `show_net`, `probe(red,black)`, `log_reading`, `add_part`, `open_in_flexbv_path`. Register in the Studio Hermes; add a standing rule: search repair notes before every new diagnosis, write a note when a repair closes.
 5. Viewer page in the preview pane with probe markers and click-to-select.

@@ -96,9 +96,9 @@ const HCDonor = {
   folderRow(board){
     const win = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#00a4ef" d="M2 4.5l8.2-1.1v7.9H2zM11.2 3.2L22 1.7v9.6H11.2zM2 12.3h8.2v7.9L2 19.1zM11.2 12.3H22v9.6l-10.8-1.5z"/></svg>';
     const mac = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 .1-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>';
-    const os = this.thisOS();
-    const b = (k, icon, name) => '<button class="tb-btn dn-folder' + (os === k ? " here" : "") + '" data-os="' + k + '" title="Open this board folder in ' + name + ':\n' + this.esc(this.folderPath(board, k)) + '\n(the path is also copied to the clipboard)">' + icon + " Open folder</button>";
-    return '<div class="dn-row dn-folders">' + b("win", win, "Windows Explorer") + b("mac", mac, "macOS Finder") +
+    const os = this.thisOS() || "win";
+    const tip = "Open this board folder (Explorer on Windows, Finder on Mac):\nWindows: " + this.folderPath(board, "win") + "\nMac: " + this.folderPath(board, "mac") + "\nThe path is also copied to the clipboard.";
+    return '<div class="dn-row dn-folders"><button class="tb-btn dn-folder" data-os="' + os + '" title="' + this.esc(tip) + '">' + win + mac + " Open folder</button>" +
       '<button class="tb-btn" data-folder-set title="Set where the Schematics folder is on this PC (saved in this browser only, so each PC can differ)">⚙</button></div>' +
       '<div class="dn-folder-set" hidden><label title="Schematics folder on Windows PCs using this browser">Windows <input data-base="win" value="' + this.esc(this.folderBase("win")) + '"></label>' +
       '<label title="Schematics folder on Macs using this browser">Mac <input data-base="mac" value="' + this.esc(this.folderBase("mac")) + '"></label>' +
@@ -110,7 +110,7 @@ const HCDonor = {
     if (gear) gear.addEventListener("click", () => { set.hidden = !set.hidden; });
     el.querySelectorAll("[data-base]").forEach(inp => inp.addEventListener("change", () => {
       this.setFolderBase(inp.dataset.base, inp.value);
-      el.querySelectorAll(".dn-folder").forEach(btn => { btn.title = btn.title.replace(/:\n.*\n/, ":\n" + this.folderPath(board, btn.dataset.os) + "\n"); });
+      el.querySelectorAll(".dn-folder").forEach(btn => { btn.title = "Open this board folder (Explorer on Windows, Finder on Mac):\nWindows: " + this.folderPath(board, "win") + "\nMac: " + this.folderPath(board, "mac") + "\nThe path is also copied to the clipboard."; });
       UI.toast((inp.dataset.base === "win" ? "Windows" : "Mac") + " folder saved for this browser");
     }));
   },
@@ -446,7 +446,7 @@ const HCDonor = {
 .dn-tbl td{padding:3px 5px;border-bottom:1px solid #202731}.dn-tbl tr[data-ref]{cursor:pointer}.dn-tbl tr[data-ref]:hover td{background:#1d2530}
 #dn-results{overflow:auto;flex:1}.dn-score{color:#ffb648}
 #dn-search{font-size:16px;padding:8px 10px!important;width:100%;box-sizing:border-box}
-.dn-folders .tb-btn{display:inline-flex;align-items:center;gap:5px}.dn-folder.here{border-color:#4da3ff!important;box-shadow:0 0 0 1px #4da3ff inset}
+.dn-folders .tb-btn{display:inline-flex;align-items:center;gap:5px}
 .dn-folder-set[hidden]{display:none!important}.dn-folder-set{display:flex;flex-direction:column;gap:4px;margin:4px 0 8px}.dn-folder-set label{display:flex;gap:6px;align-items:center}.dn-folder-set input{flex:1;min-width:0}
 .dn-back{background:#4a3a14!important;color:#ffd27a!important;border-color:#8a6a20!important;font-weight:600;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
 .dn-save{font-size:12px;padding:2px 8px;border-radius:10px;background:#1f3326;color:#9ff0c1;cursor:pointer;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}.dn-save.err{background:#4a1d1d;color:#ffb3b3}

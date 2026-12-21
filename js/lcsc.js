@@ -198,10 +198,10 @@ function wireLCSC(){
 /* Download button: point it straight at the executable for this computer (the rolling release
    built by .github/workflows/build-proxy.yml). Falls back to the release page when the
    system/CPU can't be told apart (e.g. macOS in Safari/Firefox hides Intel vs Apple silicon). */
-const LCSC_RELEASE = "https://github.com/gamerpaddy/PCB-RevEng/releases/";
+const LCSC_RELEASE = "";
 async function wireLCSCDownload(){
   const a = document.getElementById("lcsc-dl"), note = document.getElementById("lcsc-dl-note");
-  if (!a) return;
+  if (!a || !LCSC_RELEASE) return;   // WorkBenchy: no external proxy download
   const ua = navigator.userAgent || "", uad = navigator.userAgentData;
   const plat = ((uad && uad.platform) || navigator.platform || "") + " " + ua;
   let arch = "";

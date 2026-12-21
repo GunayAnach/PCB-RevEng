@@ -111,7 +111,7 @@ const AI = {
                    : (AI.baseurl() || "").replace(/\/$/, "");
         const headers = { "content-type": "application/json" };
         if (AI.key(p)) headers["authorization"] = "Bearer " + AI.key(p);
-        if (p === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "PCB RevEng"; }
+        if (p === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "WorkBenchy"; }
         const r = await fetch(base + "/chat/completions", {
           method: "POST", headers, signal: ctrl.signal,
           body: JSON.stringify({ model, max_tokens: maxTok,

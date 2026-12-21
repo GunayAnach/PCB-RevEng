@@ -1,6 +1,6 @@
 # KiCad interoperability — design
 
-Goal: a PCB RevEng project and a KiCad project describe the same design, so you can move
+Goal: a WorkBenchy project and a KiCad project describe the same design, so you can move
 between Schematic, Board View and 3D here and in KiCad without losing anything. This follows
 the KiCad workflow from the UPC DEE quick guide (https://digsys.upc.edu/csd/units/KiCad/KiCad.html):
 keep symbols, footprints and 3D models in fixed libraries, start from a template, keep the
@@ -8,7 +8,7 @@ schematic, PCB and 3D view synchronised, and keep ERC at zero errors.
 
 ## One model, three views
 
-| PCB RevEng | KiCad file | Notes |
+| WorkBenchy | KiCad file | Notes |
 |---|---|---|
 | `State.components` (ref, value, footprint, x/y/rot/side) | `.kicad_pcb` footprints and `.kicad_sch` symbols | One component is both a symbol and a footprint, linked by reference (KiCad links by UUID; we store `kicadUuid` on import and keep it) |
 | `c.kicad` (`Lib:Footprint`) | footprint `lib_id` | Required for a 3D body. The 3D tab already loads the library footprint and its model |
