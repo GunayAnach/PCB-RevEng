@@ -59,14 +59,14 @@ Counts in the current copy: 76 `.brd`, 19 `.bvr`, 15 `.tvw`, 13 `.cad`, 10 `.bdv
 
 | Format | Plan |
 |---|---|
-| `.brd` Test_Link (plain or XOR-obfuscated), `.bdv`, `.bvr` | Python parser, port of OpenBoardView's (MIT) |
+| `.brd` Test_Link (plain or XOR-obfuscated), `.bdv`, `.bvr` | reuse wrench-board's Python parsers |
 | `.cad` GenCAD | parser (already proven on the laptop) |
-| `.fz` (ASUS, encrypted) | OpenBoardView approach (needs its key handling); later |
-| `.tvw` (Tebo), `.gr` | skip for now; list as "boardview present, not readable" |
+| `.fz` (ASUS, encrypted) | wrench-board / OpenBoardView parser |
+| `.tvw` (Tebo), `.gr` | use a wrench-board parser if it has one; otherwise list as "boardview present, not readable" |
 
 Parsed parts, pins and nets go into the index straight away, so a board with a boardview is searchable before any photo exists.
 
-**Licence:** `GunayAnach/PCB-RevEng` is a **public** repo. wrench-board code (source-available, no redistribution) must not be copied into it. Use it only as a reading reference, or keep it in a separate private repo. OpenBoardView (MIT) is the safe source.
+**Sources:** PCB RevEng is internal-only (no resale or redistribution), so wrench-board's parsers (`api/board/parser/`, 16 formats, Python), viewer and tools may be reused directly, alongside OpenBoardView. Prefer reusing wrench-board's Python parsers over porting from C++.
 
 ## Phases
 1. **MVP for the daily routine:**
