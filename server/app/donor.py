@@ -235,23 +235,105 @@ async def put_project(board: str, request: Request):
     return {"ok": True, "file": str(pf.relative_to(ROOT)), "parts": len(parts), "bytes": len(body)}
 
 
+# ---------- inspection notes (boardview viewer): boxes, part notes, photo alignment ----------
+NOTES = "workbenchy-inspect.json"
+_NOTE_KEYS = ("ref", "marking", "mpn", "package", "note")
+
+
+def _clean_str(v, n=200):
+    return str(v or "").strip()[:n]
+
+
+@router.get("/api/donor/notes")
+def get_notes(board: str):
+    p = _board_dir(board) / NOTES
+    if not p.is_file():
+        return {"version": 1, "photos": {}, "boxes": [], "parts": {}}
+    try:
+        return json.loads(p.read_text())
+    except ValueError:
+        raise HTTPException(500, "notes file is damaged")
+
+
+@router.put("/api/donor/notes")
+async def put_notes(board: str, request: Request):
+    d = _board_dir(board)
+    if not d.is_dir():
+        raise HTTPException(404, "no such board folder")
+    try:
+        b = json.loads(await request.body())
+    except ValueError:
+        raise HTTPException(400, "not JSON")
+    if not isinstance(b, dict):
+        raise HTTPException(400, "bad notes")
+    photos = {}
+    for side in ("top", "bottom"):
+        ph = (b.get("photos") or {}).get(side)
+        if isinstance(ph, dict) and isinstance(ph.get("H"), list) and len(ph["H"]) == 9 and all(isinstance(x, (int, float)) for x in ph["H"]):
+            photos[side] = {"H": ph["H"], "path": _clean_str(ph.get("path"), 300)}
+    boxes = []
+    for x in (b.get("boxes") or [])[:5000]:
+        r = x.get("rect") if isinstance(x, dict) else None
+        if not (isinstance(r, list) and len(r) == 4 and all(isinstance(v, (int, float)) for v in r)):
+            continue
+        boxes.append({**{k: _clean_str(x.get(k)) for k in _NOTE_KEYS}, "side": "bottom" if x.get("side") == "bottom" else "top",
+                      "rect": [round(v, 2) for v in r], "id": _clean_str(x.get("id"), 40)})
+    parts = {}
+    for ref, x in list((b.get("parts") or {}).items())[:20000]:
+        if isinstance(x, dict):
+            e = {k: _clean_str(x.get(k)) for k in _NOTE_KEYS[1:]}
+            if any(e.values()):
+                parts[_clean_str(ref, 60).upper()] = e
+    doc = {"version": 1, "board": d.name, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+           "boardview": _clean_str(b.get("boardview"), 300), "photos": photos, "boxes": boxes, "parts": parts}
+    p = d / NOTES
+    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False)); tmp.replace(p)
+    _parts_cache.pop(str(d), None)
+    return {"ok": True, "boxes": len(boxes), "parts": len(parts)}
+
+
+def _notes_parts(d: Path):
+    try:
+        n = json.loads((d / NOTES).read_text())
+    except (OSError, ValueError):
+        return []
+    out = []
+    for x in n.get("boxes") or []:
+        r = x.get("rect") or [0, 0, 0, 0]
+        out.append({"ref": x.get("ref", ""), "marking": x.get("marking", ""), "mpn": x.get("mpn", ""),
+                    "package": x.get("package", ""), "note": x.get("note", ""), "side": "back" if x.get("side") == "bottom" else "front",
+                    "x_mil": round((r[0] + r[2]) / 2, 1), "y_mil": round((r[1] + r[3]) / 2, 1), "source": "inspect-box", "box": True})
+    for ref, x in (n.get("parts") or {}).items():
+        out.append({"ref": ref, "marking": x.get("marking", ""), "mpn": x.get("mpn", ""), "package": x.get("package", ""),
+                    "note": x.get("note", ""), "side": "", "source": "inspect-part", "box": False})
+    return out
+
+
 # ---------- search ----------
 _parts_cache = {}
 
 
 def _read_parts(d: Path):
-    pj = d / "parts.json"
+    pj, nj = d / "parts.json", d / NOTES
     try:
         m = pj.stat().st_mtime
     except OSError:
+        m = 0
+    try:
+        m2 = nj.stat().st_mtime
+    except OSError:
+        m2 = 0
+    if not m and not m2:
         return []
+    m = (m, m2)
     hit = _parts_cache.get(str(d))
     if hit and hit[0] == m:
         return hit[1]
     try:
-        parts = json.loads(pj.read_text()).get("parts") or []
+        parts = json.loads(pj.read_text()).get("parts") or [] if m[0] else []
     except (OSError, ValueError, AttributeError):
         parts = []
+    parts = parts + _notes_parts(d)
     keys = ("ref", "marking", "mpn", "package", "note", "side", "source")
     parts = [{**{k: "" for k in keys}, **p} for p in parts if isinstance(p, dict)]   # hand-edited files may omit fields
     _parts_cache[str(d)] = (m, parts)

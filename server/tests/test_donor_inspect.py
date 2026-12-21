@@ -91,6 +91,7 @@ class DonorInspectTest(unittest.TestCase):
                 {"ref": "J2", "side": "bottom", "bounds": [38, 7, 38, 7], "inferred": True},
                 {"ref": "U3", "side": "both", "bounds": None, "inferred": True},
             ],
+            "yUp": True,
         })
 
     def test_unknown_and_sparse_zero_content_are_not_parsed(self):
@@ -230,3 +231,44 @@ class DonorInspectRealFileTest(unittest.TestCase):
         self.assertEqual(pdf.content, (self.root / board / "820-02757.pdf").read_bytes())
         response = self.get("board", board=board, file="820-02757.brd")
         self.assertEqual(response.status_code, 415, response.text)
+
+
+class BoardviewFormatTest(unittest.TestCase):
+    TL = ("str_length:\n100\nvar_data:\n3 1 2 0 9 9\nFormat:\n0 0\n100 0\n100 50\n"
+          "Parts:\nU1 5 2\nPins:\n15 25 -99 1 VCC\n30 12 -99 1 GND\n")
+
+    def test_obfuscated_test_link_brd_is_decoded(self):
+        from app import donor_brd
+        enc = {v: k for k, v in enumerate(donor_brd._DEC_BRD)}
+        raw = bytes(enc[c] if c not in (10, 13, 0) else c for c in self.TL.encode())
+        self.assertEqual(raw[:4], donor_brd._BRD_SIG)
+        d = donor_brd.parse(raw)
+        self.assertEqual(d["format"], "test_link")
+        self.assertEqual([p["net"] for p in d["pads"]], ["VCC", "GND"])
+
+    def test_bdv_asc_is_decoded_with_pin_names_in_mils(self):
+        from app import donor_brd
+        text = ("<<format.asc>>\n X Y Radius\n 0.000 0.000 0.000\n 1.000 0.000 0.000\n 1.000 0.500 0.000\n"
+                "<<pins.asc>>\nPart U2 (T)\n 1 A1 0.1000 0.2000 1 VCC 5\n 2 A2 0.1500 0.2000 1 GND\n")
+        raw, key = bytearray(), 160
+        for line in text.split("\n"):
+            raw += bytes((key - c) & 0xFF for c in line.encode()) + b"\r\n"; key += 1
+        d = donor_brd.parse(bytes(raw))
+        self.assertEqual(d["format"], "bdv")
+        self.assertEqual(d["outline"][1], [1000.0, 0.0])
+        self.assertEqual([(p["pin"], p["name"], p["x"], p["net"], p["pin1"]) for p in d["pads"]],
+                         [("1", "A1", 100.0, "VCC", True), ("2", "A2", 150.0, "GND", False)])
+
+    def test_bvr3_keeps_real_pin_numbers_radius_and_mfg(self):
+        from app import donor_brd
+        raw = ("BVRAW_FORMAT_3\r\nPART_NAME C1\r\n PART_SIDE B\r\n PART_MOUNT SMD\r\n PART_MFGCODE 10UF 0402\r\n"
+               " PIN_ID C1-2\r\n PIN_NUMBER 2\r\n PIN_NAME 2\r\n PIN_SIDE B\r\n PIN_ORIGIN 20 10\r\n PIN_RADIUS 7.5\r\n PIN_NET GND\r\n PIN_END\r\n"
+               " PIN_ID C1-1\r\n PIN_NUMBER 1\r\n PIN_NAME 1\r\n PIN_SIDE B\r\n PIN_ORIGIN 0 10\r\n PIN_RADIUS 7.5\r\n PIN_NET VCC\r\n PIN_END\r\n"
+               "PART_END\r\nOUTLINE_SEGMENTED 0 0 100 0 100 0 100 50\r\n").encode()
+        d = donor_brd.parse(raw)
+        self.assertEqual(d["format"], "bvr3")
+        self.assertEqual([(p["pin"], p["pin1"], p["side"]) for p in d["pads"]], [("2", False, "bottom"), ("1", True, "bottom")])
+        self.assertEqual(d["components"][0]["mfg"], "10UF 0402")
+        self.assertEqual(d["components"][0]["bounds"], [-7.5, 2.5, 27.5, 17.5])
+        self.assertEqual(d["segments"], [[0, 0, 100, 0], [100, 0, 100, 50]])
+

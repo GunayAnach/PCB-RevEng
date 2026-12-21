@@ -33,7 +33,7 @@ test('normalizes translated and differently scaled coordinates', () => {
   close(transform(H, ...src(71, 46)), dst(...expected(71, 46)), 1e-6);
 });
 
-test('rejects malformed, degenerate, nonconvex, crossed or opposite-winding matches', () => {
+test('rejects malformed, degenerate, nonconvex or crossed matches', () => {
   const invalid = [photo.slice(0, 3), [[0, 0], [8, 0], [8, 4], [8, 4]],
     [[0, 0], [8, 0], [12, 0], [2, 4]], [[0, 0], [8, 0], [2, 1], [0, 4]],
     [[0, 0], [8, 1e-12], [12, 2e-12], [2, 3e-12]],
@@ -43,7 +43,10 @@ test('rejects malformed, degenerate, nonconvex, crossed or opposite-winding matc
     assert.equal(solve(photo, quad), null);
   }
   assert.equal(solve(photo, [board[0], board[2], board[1], board[3]]), null);
-  assert.equal(solve(photo, [board[0], board[3], board[2], board[1]]), null);
+  // a mirrored match (bottom-side photo) is allowed and maps each corner exactly
+  const M = solve(photo, [board[0], board[3], board[2], board[1]]);
+  assert.ok(M);
+  photo.forEach((p, i) => { const q = transform(M, ...p), b = [board[0], board[3], board[2], board[1]][i]; assert.ok(Math.hypot(q[0] - b[0], q[1] - b[1]) < 1e-6); });
   assert.equal(transform([1, 0, 0, 0, 1, 0, 1, 0, -3], 3, 2), null);
 });
 

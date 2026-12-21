@@ -115,8 +115,8 @@ def _open_file(board, file):
 @router.get("/board")
 def boardview(board: str = Query(max_length=512), file: str = Query(max_length=_MAX_FILE_NAME)):
     with _open_file(board, file) as (stream, size):
-        if PurePosixPath(file).suffix.lower() != ".brd":
-            raise HTTPException(415, "Unsupported boardview; expected a plain-text .brd export")
+        if PurePosixPath(file).suffix.lower() not in (".brd", ".bdv", ".bvr"):
+            raise HTTPException(415, "This boardview format is not readable here yet (.brd, .bdv and .bvr are)")
         if size > _MAX_BOARD_BYTES:
             raise HTTPException(413, "Boardview exceeds the inspection size limit")
         if not _PARSERS.acquire(blocking=False):

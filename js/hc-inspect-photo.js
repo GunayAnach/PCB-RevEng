@@ -36,7 +36,8 @@
   // board-space matrix, or null. The viewer applies bottom-side presentation.
   function solve(photoPoints, boardPoints) {
     const from = normalized(photoPoints), to = normalized(boardPoints);
-    if (!from || !to || from.winding !== to.winding) return null;
+    // Opposite windings are allowed: a bottom-side photo is a mirror image of the board frame.
+    if (!from || !to) return null;
     const rows = [];
     for (let i = 0; i < 4; i++) {
       const [x, y] = from.points[i], [u, v] = to.points[i];

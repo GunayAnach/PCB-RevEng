@@ -53,7 +53,7 @@ const HCDonor = {
   },
 
   /* ---------- open / new ---------- */
-  setInspected(board,info){
+  setInspected(board,info,ref){
     if(this.inspected?.board!==board)this.inspectSelection=null;
     this.inspected={board,info};
     try { sessionStorage.setItem('workbenchy.donor.last',board); } catch(_){}
@@ -62,21 +62,29 @@ const HCDonor = {
       currentUrl.searchParams.set('board',board); history.replaceState(history.state,'',currentUrl.href);
     }
     const frame=document.getElementById('dn-inspector');
+    if (frame && frame.dataset.board===board && ref) frame.contentWindow?.postMessage({kind:'wb-find',q:String(ref)},location.origin);
     if (frame && frame.dataset.board!==board){
       const url=new URL('board-inspect.html',location.href);
-      url.searchParams.set('board',board); url.searchParams.set('embed','1');
+      url.searchParams.set('board',board); url.searchParams.set('embed','1'); if(ref)url.searchParams.set('ref',String(ref));
       frame.dataset.board=board; frame.src=url.href; frame.hidden=false;
       document.getElementById('dn-inspector-empty').hidden=true;
     }
     this.renderCurrent(); this.renderList();
   },
-  async inspect(board){
+  backBtn(){
+    const b = document.getElementById('dn-back'); if (!b) return;
+    const brd = (this.cur || this.inspected)?.board;
+    b.hidden = EditorTabs.current === 'donor' || !brd;
+    if (brd) b.textContent = '◂ Donor: ' + brd.split('/')[1].slice(0, 32);
+  },
+  async inspect(board,ref){
     if (!/^(Laptops|Macbooks)\/[^/]+$/.test(board||'')) return;
     const revision=++this.inspectRevision;
-    if (this.inspected?.board===board){ this.renderCurrent(); return; }
+    if (EditorTabs.current!=='donor') EditorTabs.show('donor');
+    if (this.inspected?.board===board){ this.setInspected(board,this.inspected.info,ref); return; }
     try {
       const info=await(await this.api('api/donor/board?board='+encodeURIComponent(board))).json();
-      if (revision===this.inspectRevision) this.setInspected(board,info);
+      if (revision===this.inspectRevision) this.setInspected(board,info,ref);
     } catch(e){ if (revision===this.inspectRevision) UI.toast('Cannot inspect board: '+e.message); }
   },
   async open(board, focusRef){
@@ -334,7 +342,7 @@ const HCDonor = {
         '<table class="dn-tbl"><tr><th></th><th>Board</th><th>Ref</th><th>Marking</th><th>MPN</th><th>Pkg</th><th>Side</th><th>Note</th></tr>' +
         j.results.map(r => '<tr data-board="' + this.esc(r.board) + '" data-ref="' + this.esc(r.ref) + '"><td class="dn-score" title="match score">' + (r.score >= 100 ? "●" : r.score >= 80 ? "◐" : "○") + "</td><td>" + this.esc(r.boardName) + (r.donor ? ' <span class="dn-chip donor">DONOR</span>' : "") + "</td><td>" +
           this.esc(r.ref) + "</td><td>" + this.esc(r.marking) + "</td><td>" + this.esc(r.mpn) + "</td><td>" + this.esc(r.package) + "</td><td>" + (r.side === "back" ? "bottom" : "top") + "</td><td>" + this.esc(r.note) + "</td></tr>").join("") + "</table>";
-      el.querySelectorAll("tr[data-board]").forEach(tr => tr.addEventListener("click", () => this.open(tr.dataset.board, tr.dataset.ref)));
+      el.querySelectorAll("tr[data-board]").forEach(tr => tr.addEventListener("click", () => this.inspect(tr.dataset.board, tr.dataset.ref)));
     } catch(e){ el.innerHTML = '<div class="dn-empty">Search failed: ' + this.esc(e.message) + "</div>"; }
   },
   focus(ref){
@@ -380,6 +388,7 @@ const HCDonor = {
 .dn-tbl td{padding:3px 5px;border-bottom:1px solid #202731}.dn-tbl tr[data-ref]{cursor:pointer}.dn-tbl tr[data-ref]:hover td{background:#1d2530}
 #dn-results{overflow:auto;flex:1}.dn-score{color:#ffb648}
 #dn-search{font-size:16px;padding:8px 10px!important;width:100%;box-sizing:border-box}
+.dn-back{background:#4a3a14!important;color:#ffd27a!important;border-color:#8a6a20!important;font-weight:600;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
 .dn-save{font-size:12px;padding:2px 8px;border-radius:10px;background:#1f3326;color:#9ff0c1;cursor:pointer;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}.dn-save.err{background:#4a1d1d;color:#ffb3b3}
 #hc-box-card{position:fixed;z-index:9000;background:#1b2129;border:1px solid #ffb648;border-radius:8px;padding:8px;box-shadow:0 6px 24px #0009;width:250px;font-size:12px;color:#dfe6ee}
 #hc-box-card label{display:flex;align-items:center;gap:6px;margin:3px 0}#hc-box-card label span{width:58px;color:#8a95a3}
@@ -419,11 +428,22 @@ const HCDonor = {
           const requested=new URLSearchParams(location.search).get('board');
           if (!this.inspected && (requested||remembered)) void this.inspect(requested||remembered);
         }
-        setTimeout(() => document.getElementById("dn-search").focus(), 50);
+        if (!this.inspected) setTimeout(() => document.getElementById("dn-search").focus(), 50);
+        this.backBtn();
         return;
       }
-      return show(name);
+      const r = show(name); this.backBtn(); return r;
     };
+    // keys typed on the Donor page drive the embedded board/schematic (pages, box tool, fit, side)
+    window.addEventListener('keydown', e => {
+      if (EditorTabs.current !== 'donor' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (e.target.closest && e.target.closest('input,select,textarea,[contenteditable]')) return;
+      if (!['ArrowLeft','ArrowRight','PageUp','PageDown','b','B','f','F',' ','Escape','/'].includes(e.key)) return;
+      const fr = document.getElementById('dn-inspector'); if (!fr || fr.hidden || !fr.contentWindow) return;
+      e.preventDefault(); e.stopPropagation();
+      fr.contentWindow.postMessage({ kind: 'wb-key', key: e.key }, location.origin);
+      if (e.key === '/') fr.focus();
+    }, true);
     document.getElementById("tab-donor").addEventListener("click", () => EditorTabs.show("donor"));
     const g = id => document.getElementById(id);
     g("dn-filter").addEventListener("input", e => { this.filter = e.target.value; this.renderList(); });
@@ -443,6 +463,9 @@ const HCDonor = {
     const ss = document.getElementById("save-status");
     if (ss) ss.insertAdjacentHTML("afterend", '<span id="dn-save" class="dn-save" hidden></span>');
     const sv = document.getElementById("dn-save"); if (sv) sv.addEventListener("click", () => EditorTabs.show("donor"));
+    if (ss) ss.insertAdjacentHTML("afterend", '<button type="button" id="dn-back" class="tb-btn dn-back" hidden title="Back to Donor Search with this board selected (boardview + schematic)">◂ Donor</button>');
+    const bb = document.getElementById("dn-back");
+    if (bb) bb.addEventListener("click", () => { const b = (this.cur || this.inspected)?.board; EditorTabs.show("donor"); if (b) void this.inspect(b); });
     // every edit marks the folder copy dirty; saved ~1.5 s later
     const md = window.markDirty;
     window.markDirty = function(){ const r = md.apply(this, arguments); if (HCDonor.cur){ HCDonor.dirty = true; HCDonor.status(); } return r; };
